@@ -524,7 +524,7 @@ function initMap() {
     { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }
   );
 
-  hkGovLayer.addTo(map);
+  osmLayer.addTo(map);
   let fallbackTriggered = false;
   hkGovBase.on("tileerror", () => {
     if (!fallbackTriggered) {
@@ -4258,7 +4258,7 @@ async function loadHkFareDatabase() {
         if (json && json.routeList) {
           const slimList = {};
           for (const [k, v] of Object.entries(json.routeList)) {
-            if (v && v.fares && v.fares.length > 0) {
+            if (v && v.stops && Object.keys(v.stops).length > 0) {
               slimList[k] = {
                 route: String(v.route || "").toUpperCase(),
                 co: v.co || [],
@@ -4268,7 +4268,7 @@ async function loadHkFareDatabase() {
                 serviceType: v.serviceType || "1",
                 bound: v.bound || {},
                 stops: v.stops || {},
-                fares: v.fares
+                fares: Array.isArray(v.fares) ? v.fares : []
               };
             }
           }
@@ -4311,7 +4311,7 @@ function getFareFromIndexedDB() {
       req.onsuccess = e => {
         const db = e.target.result;
         const tx = db.transaction("fares", "readonly");
-        const getReq = tx.objectStore("fares").get("hk_fares_v2");
+        const getReq = tx.objectStore("fares").get("hk_fares_v3");
         getReq.onsuccess = () => resolve(getReq.result || null);
         getReq.onerror = () => resolve(null);
       };
@@ -4328,7 +4328,7 @@ function saveFareToIndexedDB(data) {
       req.onsuccess = e => {
         const db = e.target.result;
         const tx = db.transaction("fares", "readwrite");
-        tx.objectStore("fares").put(data, "hk_fares_v2");
+        tx.objectStore("fares").put(data, "hk_fares_v3");
         tx.oncomplete = () => resolve(true);
       };
       req.onerror = () => resolve(false);
@@ -5555,7 +5555,7 @@ async function ensureP2PFullRouteStopDatabase() {
       req.onupgradeneeded = e => e.target.result.createObjectStore("fares");
       req.onsuccess = e => {
         const tx = e.target.result.transaction("fares", "readonly");
-        const getReq = tx.objectStore("fares").get("hk_fares_v2");
+        const getReq = tx.objectStore("fares").get("hk_fares_v3");
         getReq.onsuccess = () => resolve(getReq.result || null);
         getReq.onerror = () => resolve(null);
       };
@@ -5584,7 +5584,7 @@ async function ensureP2PFullRouteStopDatabase() {
           req.onupgradeneeded = e => e.target.result.createObjectStore("fares");
           req.onsuccess = e => {
             const tx = e.target.result.transaction("fares", "readwrite");
-            tx.objectStore("fares").put(dbObj, "hk_fares_v2");
+            tx.objectStore("fares").put(dbObj, "hk_fares_v3");
           };
         } catch (e) {}
         return p2pFullRouteDb;
@@ -6443,15 +6443,24 @@ async function runP2P800mSearch() {
 
     const isHereStop = (activeBoardName && normalizeStopName(bStop.name) === activeBoardName) || (bStop.dist <= Math.max(95, minOrigStopDist + 35));
 
+    const ctbStopArr = (rEntry.stops && rEntry.stops.ctb) || [];
+    const ctbBoardStopId = ctbStopArr[bestBoardIdx] || (coMain === "ctb" ? bStop.sid : "");
+    const boundDir = (rEntry.bound && rEntry.bound[coMain]) ? String(rEntry.bound[coMain]).toUpperCase() : "";
+    const ctbBoundDir = (rEntry.bound && rEntry.bound.ctb) ? String(rEntry.bound.ctb).toUpperCase() : "";
+
     const cand = {
       isMtr: false,
       groupKey,
       routeCode: rCode,
       coKey: isJoint ? "joint" : coMain,
       coMain,
+      isJoint,
       coLabel,
       serviceType: String(rEntry.serviceType || "1"),
       gtfsId: rEntry.gtfsId || "",
+      boundDir,
+      ctbBoundDir,
+      ctbBoardStopId,
       origText: origZh,
       destText: destZh,
       boardStopId: bStop.sid,
@@ -6504,29 +6513,45 @@ async function runP2P800mSearch() {
     } catch (e) {}
   }));
 
-  const otherCands = allCandidates.filter(c => c.coMain !== "kmb");
-  await Promise.all(otherCands.map(async c => {
+  const ctbCands = allCandidates.filter(c => c.coMain === "ctb" || (c.isJoint && c.ctbBoardStopId));
+  const ctbTimesByCand = new Map();
+  await Promise.all(ctbCands.map(async c => {
     try {
+      const sid = c.coMain === "ctb" ? c.boardStopId : c.ctbBoardStopId;
+      if (!sid) return;
       const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 2800);
-      if (c.coMain === "ctb") {
-        const r = await fetch(`${CTB_BASE}/eta/ctb/${c.boardStopId}/${c.routeCode}`, { signal: ctrl.signal });
-        clearTimeout(tid);
-        if (r.ok) {
-          const j = await r.json();
-          const list = (j.data || []).filter(it => it.eta && !String(it.rmk_tc || "").includes("時段") && (!c.destText || String(it.dest_tc || "").includes(c.destText.substring(0, 2))));
-          applyLiveEtasToP2PCand(c, list.map(x => new Date(x.eta)));
+      const tid = setTimeout(() => ctrl.abort(), 6500);
+      const r = await fetch(`${CTB_BASE}/eta/ctb/${sid}/${c.routeCode}`, { signal: ctrl.signal });
+      clearTimeout(tid);
+      if (r.ok) {
+        const j = await r.json();
+        const rawList = (j.data || []).filter(it => it.eta && !String(it.rmk_tc || "").includes("時段"));
+        const targetDir = c.ctbBoundDir || c.boundDir;
+        let list = targetDir ? rawList.filter(it => String(it.dir || "").toUpperCase() === targetDir) : rawList;
+        if (!list.length && c.boardSeq) {
+          list = rawList.filter(it => parseInt(it.seq) === c.boardSeq);
         }
-      } else if (c.coMain === "gmb" && c.gtfsId) {
-        const r = await fetch(`${GMB_BASE}/eta/route-stop/${c.gtfsId}/${c.boardStopId}`, { credentials: "omit", signal: ctrl.signal });
-        clearTimeout(tid);
-        if (r.ok) {
-          const j = await r.json();
-          const groups = Array.isArray(j.data) ? j.data : (j.data ? [j.data] : []);
-          const times = [];
-          groups.forEach(g => (g.eta || []).forEach(it => { if (it.timestamp) times.push(new Date(it.timestamp)); }));
-          applyLiveEtasToP2PCand(c, times);
+        if (!list.length && c.destText) {
+          const dest2 = c.destText.substring(0, 2);
+          list = rawList.filter(it => String(it.dest_tc || "").includes(dest2));
         }
+        if (!list.length) list = rawList;
+        const times = list.map(x => new Date(x.eta));
+        ctbTimesByCand.set(c, times);
+        if (c.coMain === "ctb") applyLiveEtasToP2PCand(c, times);
+      }
+    } catch (e) {}
+  }));
+
+  const gmbCands = allCandidates.filter(c => c.coMain === "gmb" && c.gtfsId);
+  await Promise.all(gmbCands.map(async c => {
+    try {
+      const j = await fetchGmbApi(`${GMB_BASE}/eta/route-stop/${c.gtfsId}/${c.boardStopId}`, false);
+      if (j && j.data) {
+        const groups = Array.isArray(j.data) ? j.data : [j.data];
+        const times = [];
+        groups.forEach(g => (g.eta || []).forEach(it => { if (it.timestamp) times.push(new Date(it.timestamp)); }));
+        applyLiveEtasToP2PCand(c, times);
       }
     } catch (e) {}
   }));
@@ -6537,9 +6562,11 @@ async function runP2P800mSearch() {
       String(it.route || "").toUpperCase() === c.routeCode &&
       it.eta &&
       !String(it.rmk_tc || "").includes("時段") &&
-      (!c.destText || String(it.dest_tc || "").includes(c.destText.substring(0, 2)))
+      (!c.boundDir || String(it.dir || "").toUpperCase() === c.boundDir)
     );
-    applyLiveEtasToP2PCand(c, matched.map(x => new Date(x.eta)));
+    const kmbTimes = matched.map(x => new Date(x.eta));
+    const ctbTimes = ctbTimesByCand.get(c) || [];
+    applyLiveEtasToP2PCand(c, [...kmbTimes, ...ctbTimes]);
   });
 
   const mergedBusResults = [];
