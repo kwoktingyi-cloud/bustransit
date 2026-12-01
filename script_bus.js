@@ -6599,19 +6599,54 @@ function applyLiveEtasToP2PCand(c, dateList) {
   c.hasLiveEta = true;
 }
 
+function calcNonLinearPenalty(diff, threshold, gentleWeight, steepWeight, quadWeight) {
+  if (!isFinite(diff) || diff <= 0) return 0;
+  if (diff <= threshold) return diff * gentleWeight;
+  const excess = diff - threshold;
+  return threshold * gentleWeight + excess * steepWeight + (excess * excess) * quadWeight;
+}
+
 function sortP2PResultsList(list) {
   const nowMs = Date.now();
+  const liveList = list.filter(item => item.hasLiveEta && item.estArriveDate);
+
+  let minArrMin = Infinity, minTotalWalk = Infinity, minNetWait = Infinity, minFare = Infinity;
+  liveList.forEach(item => {
+    const arrMin = (item.estArriveDate.getTime() - nowMs) / 60000;
+    const netWait = Math.max(0, (item.nextWaitMin || 0) - (item.walkOrigMin || 0));
+    if (arrMin < minArrMin) minArrMin = arrMin;
+    if ((item.totalWalkMin || 0) < minTotalWalk) minTotalWalk = item.totalWalkMin || 0;
+    if (netWait < minNetWait) minNetWait = netWait;
+    if (item.fare > 0 && item.fare < minFare) minFare = item.fare;
+  });
+
+  const calcBestScore = (item) => {
+    const arrMin = (item.estArriveDate.getTime() - nowMs) / 60000;
+    const netWait = Math.max(0, (item.nextWaitMin || 0) - (item.walkOrigMin || 0));
+
+    // 1. 總到達時間：差 5 分鐘內輕微影響，超過 5 分鐘二次方加重扣分
+    const arrPenalty = calcNonLinearPenalty(arrMin - minArrMin, 5, 0.25, 1.4, 0.08);
+    // 2. 總步行時間：差 5 分鐘內唔顯著，超過 5 分鐘大幅扣分
+    const walkPenalty = calcNonLinearPenalty((item.totalWalkMin || 0) - minTotalWalk, 5, 0.15, 1.8, 0.18);
+    // 3. 去到車站後嘅淨等候時間（已先扣減行去上車站時間）：差 5 分鐘內唔顯著，超過 5 分鐘加重扣分
+    const waitPenalty = calcNonLinearPenalty(netWait - minNetWait, 5, 0.15, 1.5, 0.14);
+    // 4. 車費：同最平路線相差 20% 內唔顯著，超過 20% 二次方加重扣分
+    const farePctDiff = (isFinite(minFare) && minFare > 0 && item.fare > 0)
+      ? Math.max(0, ((item.fare - minFare) / minFare) * 100)
+      : 0;
+    const farePenalty = calcNonLinearPenalty(farePctDiff, 20, 0.02, 0.22, 0.006);
+
+    // 現時站只給輕微加分（-1.5），唔會盲目蓋過快好多／平好多嘅路線
+    const hereBonus = item.isHereStop ? -1.5 : 0;
+    return arrPenalty + walkPenalty + waitPenalty + farePenalty + hereBonus;
+  };
+
   return list.slice().sort((a, b) => {
     if (a.hasLiveEta !== b.hasLiveEta) return a.hasLiveEta ? -1 : 1;
     if (!a.hasLiveEta && !b.hasLiveEta) return a.totalWalkMin - b.totalWalkMin;
 
     if (p2pSortBy === "best") {
-      if (Boolean(a.isHereStop) !== Boolean(b.isHereStop)) return a.isHereStop ? -1 : 1;
-      const arrA = (a.estArriveDate.getTime() - nowMs) / 60000;
-      const arrB = (b.estArriveDate.getTime() - nowMs) / 60000;
-      const scoreA = arrA * 1.0 + a.totalWalkMin * 1.5 + a.nextWaitMin * 0.8 + (a.fare || 0) * 1.2;
-      const scoreB = arrB * 1.0 + b.totalWalkMin * 1.5 + b.nextWaitMin * 0.8 + (b.fare || 0) * 1.2;
-      return scoreA - scoreB;
+      return calcBestScore(a) - calcBestScore(b);
     }
     if (p2pSortBy === "arrive") return a.estArriveDate - b.estArriveDate;
     if (p2pSortBy === "fare") return (a.fare || 999) - (b.fare || 999) || (a.estArriveDate - b.estArriveDate);
@@ -7527,3 +7562,4 @@ function stopMtrTrackingAll() {
   ensureP2PFullRouteStopDatabase();
   loadMtrOfficialFares();
 })();
+
