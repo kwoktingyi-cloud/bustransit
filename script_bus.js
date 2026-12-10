@@ -740,14 +740,87 @@ function computeSunSeatAdviceForStops(stopsList, startStopId, endStopId = null) 
     : `☀️ 太陽喺${sunDirName}（${intensity}，車向${busDirName}）｜💺 建議坐【右邊】（左邊較曬）`;
 }
 
+function getSunSeatAdviceData(stopsList, startStopId, endStopId = null) {
+  if (!stopsList || stopsList.length < 2) return null;
+  let startIdx = 0;
+  if (startStopId) {
+    const found = stopsList.findIndex(s => s.stop_id === startStopId);
+    if (found >= 0) startIdx = found;
+  }
+  let endIdx = stopsList.length - 1;
+  if (endStopId) {
+    const foundEnd = stopsList.findIndex((s, idx) => idx > startIdx && s.stop_id === endStopId);
+    if (foundEnd > startIdx) endIdx = foundEnd;
+  } else {
+    endIdx = Math.min(stopsList.length - 1, startIdx + 5);
+  }
+  if (endIdx <= startIdx) { startIdx = 0; endIdx = stopsList.length - 1; }
+
+  const sInfo = allStopsMap.get(stopsList[startIdx].stop_id);
+  const eInfo = allStopsMap.get(stopsList[endIdx].stop_id);
+  if (!sInfo || !eInfo) return null;
+
+  const lat1 = parseFloat(sInfo.lat), lon1 = parseFloat(sInfo.long);
+  const lat2 = parseFloat(eInfo.lat), lon2 = parseFloat(eInfo.long);
+  if (!isFinite(lat1) || !isFinite(lon1) || !isFinite(lat2) || !isFinite(lon2)) return null;
+
+  const busBearing = computeBearingDegrees(lat1, lon1, lat2, lon2);
+  const busDirName = compassLabelFromDegree(busBearing);
+  const { altitudeDeg, azimuthDeg } = getSolarPositionHK(new Date(), lat1, lon1);
+  const sunDirName = compassLabelFromDegree(azimuthDeg);
+
+  // 夜晚、正午頭頂、或者正對車頭／車尾時唔顯著，自動隱藏避免視覺疲勞
+  if (altitudeDeg <= 2 || altitudeDeg >= 68) return null;
+
+  const diff = ((azimuthDeg - busBearing + 540) % 360) - 180;
+  const absDiff = Math.abs(diff);
+  if (absDiff < 18 || absDiff > 162) return null;
+
+  const intensity = altitudeDeg >= 25 ? "陽光猛烈" : "斜陽直射";
+  return {
+    side: diff > 0 ? "left" : "right",
+    sunDirName,
+    busDirName,
+    intensity
+  };
+}
+
+function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null) {
+  if (!el) return;
+  const data = getSunSeatAdviceData(stopsList, startStopId, endStopId);
+  if (!data) {
+    el.innerHTML = "";
+    return;
+  }
+  const sitLeft = data.side === "left";
+  const leftCls = sitLeft ? "sun-bus-half is-cool" : "sun-bus-half is-hot";
+  const rightCls = sitLeft ? "sun-bus-half is-hot" : "sun-bus-half is-cool";
+  const leftTxt = sitLeft ? "😎 左" : "☀️";
+  const rightTxt = sitLeft ? "☀️" : "😎 右";
+
+  el.innerHTML = `
+    <div class="sun-bus-card">
+      <div class="sun-bus-diagram" aria-label="巴士防曬座位示意圖">
+        <div class="sun-bus-front">▲ 車頭</div>
+        <div class="sun-bus-body">
+          <div class="${leftCls}">${leftTxt}</div>
+          <div class="${rightCls}">${rightTxt}</div>
+        </div>
+      </div>
+      <div class="sun-bus-info">
+        <div class="sun-bus-headline">😎 建議坐【${sitLeft ? "左邊" : "右邊"}】</div>
+        <div class="sun-bus-sub">☀️ 太陽喺${data.sunDirName}（${data.intensity} · 車向${data.busDirName}）</div>
+      </div>
+    </div>
+  `;
+}
+
 function updateMainSunAdviceUI() {
-  const el = document.getElementById("sunAdviceInfo");
-  if (el) el.textContent = computeSunSeatAdviceForStops(routeStops, originStopId, transferStopId);
+  renderMiniBusSunWidget(document.getElementById("sunAdviceInfo"), routeStops, originStopId, transferStopId);
 }
 
 function updateTransferSunAdviceUI() {
-  const el = document.getElementById("transferSunAdviceInfo");
-  if (el) el.textContent = computeSunSeatAdviceForStops(transferRouteStops, transferCurrentStopId, null);
+  renderMiniBusSunWidget(document.getElementById("transferSunAdviceInfo"), transferRouteStops, transferCurrentStopId, null);
 }
 
 /* ========== 文字處理 / 顏色 / 格式化 ========== */
@@ -5604,6 +5677,39 @@ async function ensureP2PFullRouteStopDatabase() {
   const style = document.createElement("style");
   style.id = "unified-v7-styles";
   style.textContent = `
+    .sun-advice-box {
+      padding: 0 !important;
+      background: transparent !important;
+      border-left: none !important;
+    }
+    .sun-bus-card {
+      display: flex; align-items: center; gap: 10px;
+      padding: 7px 10px; border-radius: 10px;
+      background: #ffffff; border: 1.5px solid #cbd5e1;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    .sun-bus-diagram {
+      width: 78px; flex-shrink: 0;
+      border: 2px solid #334155; border-radius: 10px 10px 6px 6px;
+      overflow: hidden; background: #fff;
+    }
+    .sun-bus-front {
+      background: #1e293b; color: #f8fafc;
+      font-size: 9.5px; font-weight: 800; text-align: center;
+      padding: 2px 0; letter-spacing: 0.5px;
+    }
+    .sun-bus-body { display: flex; height: 30px; }
+    .sun-bus-half {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 900;
+    }
+    .sun-bus-half:first-child { border-right: 1px dashed #94a3b8; }
+    .sun-bus-half.is-cool { background: #dcfce7; color: #15803d; }
+    .sun-bus-half.is-hot { background: #ffedd5; color: #c2410c; }
+    .sun-bus-info { flex: 1; min-width: 0; }
+    .sun-bus-headline { font-size: 14px; font-weight: 900; color: #0f172a; line-height: 1.25; }
+    .sun-bus-sub { font-size: 11px; font-weight: 600; color: #64748b; margin-top: 2px; }
+
     #p2p-nav-modal {
       display: none; position: fixed; left: 0; right: 0; top: 10vh; bottom: 0; height: 90vh;
       z-index: 9200; background: #f8fafc; flex-direction: column; overflow: hidden;
@@ -7562,4 +7668,3 @@ function stopMtrTrackingAll() {
   ensureP2PFullRouteStopDatabase();
   loadMtrOfficialFares();
 })();
-
