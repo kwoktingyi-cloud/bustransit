@@ -1070,7 +1070,7 @@ function showSunSeatFloatingPopup(data) {
   }, 5000);
 }
 
-function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, routeObj = null, autoPopup = false) {
+function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, routeObj = null) {
   if (!el) return;
   const data = getSunSeatAdviceData(stopsList, startStopId, endStopId, routeObj);
   if (!data) {
@@ -1079,15 +1079,12 @@ function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, ro
   }
   const cardExtra = (data.mode === "night" || data.mode === "noon") ? " is-calm" : "";
   el.innerHTML = `
-    <div class="sun-bus-card${cardExtra}" title="撳一下放大查看車廂防曬座位圖" style="cursor:pointer;">
-      <div class="sun-bus-svg-mini" aria-label="車廂防曬俯視圖（車頭向下）">
-        ${buildCabinTopViewSVG(data, true)}
-      </div>
+    <div class="sun-bus-card${cardExtra}" title="撳一下查看車廂防曬座位圖" style="cursor:pointer;">
       <div class="sun-bus-info">
         <div class="sun-bus-headline">${data.headline}</div>
         <div class="sun-bus-sub">${data.sub}</div>
-        <div class="sun-bus-tap-hint">👆 撳此卡可重開大圖（上車望向車尾視角）</div>
       </div>
+      <span class="sun-bus-tap-btn">座位圖 ›</span>
     </div>
   `;
   const cardEl = el.querySelector(".sun-bus-card");
@@ -1097,17 +1094,14 @@ function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, ro
       showSunSeatFloatingPopup(data);
     };
   }
-  if (autoPopup) {
-    showSunSeatFloatingPopup(data);
-  }
 }
 
-function updateMainSunAdviceUI(autoPopup = false) {
-  renderMiniBusSunWidget(document.getElementById("sunAdviceInfo"), routeStops, originStopId, transferStopId, currentRoute, autoPopup);
+function updateMainSunAdviceUI() {
+  renderMiniBusSunWidget(document.getElementById("sunAdviceInfo"), routeStops, originStopId, transferStopId, currentRoute);
 }
 
-function updateTransferSunAdviceUI(autoPopup = false) {
-  renderMiniBusSunWidget(document.getElementById("transferSunAdviceInfo"), transferRouteStops, transferCurrentStopId, null, transferRoute, autoPopup);
+function updateTransferSunAdviceUI() {
+  renderMiniBusSunWidget(document.getElementById("transferSunAdviceInfo"), transferRouteStops, transferCurrentStopId, null, transferRoute);
 }
 
 
@@ -2182,7 +2176,7 @@ function onStopClicked(stopId, seq) {
 
   recomputeCumulativeTravelFromOrigin(stopId);
   renderStopList();
-  updateMainSunAdviceUI(true);
+  updateMainSunAdviceUI();
   drawUserWalkRouteToStop(stopId);
   selectStop(stopId, seq);
   saveAppState();
@@ -3258,7 +3252,7 @@ async function selectTransferStop(stopId, seq) {
   if (!el) return;
   el.classList.add("selected");
 
-  updateTransferSunAdviceUI(true);
+  updateTransferSunAdviceUI();
 
   const etaBlock = el.querySelector(".eta-block");
   etaBlock.textContent = "載入 ETA 中...";
@@ -6000,7 +5994,7 @@ async function ensureP2PFullRouteStopDatabase() {
     .sun-bus-headline { font-size: 14px; font-weight: 900; color: #0f172a; line-height: 1.25; }
     .sun-bus-sub { font-size: 11px; font-weight: 600; color: #64748b; margin-top: 2px; line-height: 1.35; }
     .sun-bus-svg-mini { flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-    .sun-bus-tap-hint { font-size: 10.5px; font-weight: 700; color: #0284c7; margin-top: 4px; }
+    .sun-bus-tap-btn { flex-shrink: 0; font-size: 11.5px; font-weight: 800; color: #0369a1; background: #e0f2fe; border: 1px solid #bae6fd; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
 
     /* 非阻塞防曬浮動彈窗（5 秒自動消失 + 進度條 + 可掃走） */
     #sun-floating-popup {
