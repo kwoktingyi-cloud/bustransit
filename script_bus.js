@@ -1070,7 +1070,7 @@ function showSunSeatFloatingPopup(data) {
   }, 5000);
 }
 
-function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, routeObj = null) {
+function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, routeObj = null, autoPopup = false) {
   if (!el) return;
   const data = getSunSeatAdviceData(stopsList, startStopId, endStopId, routeObj);
   if (!data) {
@@ -1094,14 +1094,17 @@ function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null, ro
       showSunSeatFloatingPopup(data);
     };
   }
+  if (autoPopup) {
+    showSunSeatFloatingPopup(data);
+  }
 }
 
-function updateMainSunAdviceUI() {
-  renderMiniBusSunWidget(document.getElementById("sunAdviceInfo"), routeStops, originStopId, transferStopId, currentRoute);
+function updateMainSunAdviceUI(autoPopup = false) {
+  renderMiniBusSunWidget(document.getElementById("sunAdviceInfo"), routeStops, originStopId, transferStopId, currentRoute, autoPopup);
 }
 
-function updateTransferSunAdviceUI() {
-  renderMiniBusSunWidget(document.getElementById("transferSunAdviceInfo"), transferRouteStops, transferCurrentStopId, null, transferRoute);
+function updateTransferSunAdviceUI(autoPopup = false) {
+  renderMiniBusSunWidget(document.getElementById("transferSunAdviceInfo"), transferRouteStops, transferCurrentStopId, null, transferRoute, autoPopup);
 }
 
 
@@ -2176,7 +2179,7 @@ function onStopClicked(stopId, seq) {
 
   recomputeCumulativeTravelFromOrigin(stopId);
   renderStopList();
-  updateMainSunAdviceUI();
+  updateMainSunAdviceUI(true);
   drawUserWalkRouteToStop(stopId);
   selectStop(stopId, seq);
   saveAppState();
@@ -3252,7 +3255,7 @@ async function selectTransferStop(stopId, seq) {
   if (!el) return;
   el.classList.add("selected");
 
-  updateTransferSunAdviceUI();
+  updateTransferSunAdviceUI(true);
 
   const etaBlock = el.querySelector(".eta-block");
   etaBlock.textContent = "載入 ETA 中...";
