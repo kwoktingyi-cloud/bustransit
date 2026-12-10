@@ -769,19 +769,65 @@ function getSunSeatAdviceData(stopsList, startStopId, endStopId = null) {
   const { altitudeDeg, azimuthDeg } = getSolarPositionHK(new Date(), lat1, lon1);
   const sunDirName = compassLabelFromDegree(azimuthDeg);
 
-  // 夜晚、正午頭頂、或者正對車頭／車尾時唔顯著，自動隱藏避免視覺疲勞
-  if (altitudeDeg <= 2 || altitudeDeg >= 68) return null;
-
-  const diff = ((azimuthDeg - busBearing + 540) % 360) - 180;
-  const absDiff = Math.abs(diff);
-  if (absDiff < 18 || absDiff > 162) return null;
+  if (altitudeDeg <= 2) {
+    return {
+      mode: "night",
+      headline: "🌙 夜間／無猛烈日光",
+      sub: `車向${busDirName} · 坐左或右邊都唔曬`,
+      leftCls: "sun-bus-half is-neutral",
+      rightCls: "sun-bus-half is-neutral",
+      leftTxt: "🌙 左",
+      rightTxt: "🌙 右"
+    };
+  }
+  if (altitudeDeg >= 68) {
+    return {
+      mode: "noon",
+      headline: "☀️ 正午太陽喺頭頂",
+      sub: `仰角 ${Math.round(altitudeDeg)}° · 左右兩邊受光相若`,
+      leftCls: "sun-bus-half is-neutral",
+      rightCls: "sun-bus-half is-neutral",
+      leftTxt: "😎 左",
+      rightTxt: "😎 右"
+    };
+  }
 
   const intensity = altitudeDeg >= 25 ? "陽光猛烈" : "斜陽直射";
+  const diff = ((azimuthDeg - busBearing + 540) % 360) - 180;
+  const absDiff = Math.abs(diff);
+
+  if (absDiff < 18) {
+    return {
+      mode: "front",
+      headline: "☀️ 陽光正對車頭",
+      sub: `太陽喺${sunDirName}（${intensity}）· 建議坐後排遮陰位`,
+      leftCls: "sun-bus-half is-neutral",
+      rightCls: "sun-bus-half is-neutral",
+      leftTxt: "😎 左",
+      rightTxt: "😎 右"
+    };
+  }
+  if (absDiff > 162) {
+    return {
+      mode: "back",
+      headline: "☀️ 陽光從車尾照射",
+      sub: `太陽喺${sunDirName}（${intensity}）· 左右兩邊都唔曬`,
+      leftCls: "sun-bus-half is-cool",
+      rightCls: "sun-bus-half is-cool",
+      leftTxt: "😎 左",
+      rightTxt: "😎 右"
+    };
+  }
+
+  const sitLeft = diff > 0;
   return {
-    side: diff > 0 ? "left" : "right",
-    sunDirName,
-    busDirName,
-    intensity
+    mode: sitLeft ? "left" : "right",
+    headline: `😎 建議坐【${sitLeft ? "左邊" : "右邊"}】`,
+    sub: `☀️ 太陽喺${sunDirName}（${intensity} · 車向${busDirName}）`,
+    leftCls: sitLeft ? "sun-bus-half is-cool" : "sun-bus-half is-hot",
+    rightCls: sitLeft ? "sun-bus-half is-hot" : "sun-bus-half is-cool",
+    leftTxt: sitLeft ? "😎 左" : "☀️",
+    rightTxt: sitLeft ? "☀️" : "😎 右"
   };
 }
 
@@ -792,24 +838,19 @@ function renderMiniBusSunWidget(el, stopsList, startStopId, endStopId = null) {
     el.innerHTML = "";
     return;
   }
-  const sitLeft = data.side === "left";
-  const leftCls = sitLeft ? "sun-bus-half is-cool" : "sun-bus-half is-hot";
-  const rightCls = sitLeft ? "sun-bus-half is-hot" : "sun-bus-half is-cool";
-  const leftTxt = sitLeft ? "😎 左" : "☀️";
-  const rightTxt = sitLeft ? "☀️" : "😎 右";
-
+  const cardExtra = (data.mode === "night" || data.mode === "noon") ? " is-calm" : "";
   el.innerHTML = `
-    <div class="sun-bus-card">
+    <div class="sun-bus-card${cardExtra}">
       <div class="sun-bus-diagram" aria-label="巴士防曬座位示意圖">
         <div class="sun-bus-front">▲ 車頭</div>
         <div class="sun-bus-body">
-          <div class="${leftCls}">${leftTxt}</div>
-          <div class="${rightCls}">${rightTxt}</div>
+          <div class="${data.leftCls}">${data.leftTxt}</div>
+          <div class="${data.rightCls}">${data.rightTxt}</div>
         </div>
       </div>
       <div class="sun-bus-info">
-        <div class="sun-bus-headline">😎 建議坐【${sitLeft ? "左邊" : "右邊"}】</div>
-        <div class="sun-bus-sub">☀️ 太陽喺${data.sunDirName}（${data.intensity} · 車向${data.busDirName}）</div>
+        <div class="sun-bus-headline">${data.headline}</div>
+        <div class="sun-bus-sub">${data.sub}</div>
       </div>
     </div>
   `;
@@ -5706,6 +5747,8 @@ async function ensureP2PFullRouteStopDatabase() {
     .sun-bus-half:first-child { border-right: 1px dashed #94a3b8; }
     .sun-bus-half.is-cool { background: #dcfce7; color: #15803d; }
     .sun-bus-half.is-hot { background: #ffedd5; color: #c2410c; }
+    .sun-bus-half.is-neutral { background: #f1f5f9; color: #475569; }
+    .sun-bus-card.is-calm { background: #f8fafc; border-color: #e2e8f0; box-shadow: none; }
     .sun-bus-info { flex: 1; min-width: 0; }
     .sun-bus-headline { font-size: 14px; font-weight: 900; color: #0f172a; line-height: 1.25; }
     .sun-bus-sub { font-size: 11px; font-weight: 600; color: #64748b; margin-top: 2px; }
