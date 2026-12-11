@@ -349,10 +349,18 @@ async function ensureP2PFullRouteStopDatabase() {
     .p2p-result-card.p2p-row-no-eta { opacity: 0.6; }
     .p2p-card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
     .p2p-card-total { font-size: 18px; font-weight: 900; color: #0f172a; }
-    .p2p-card-arrive { font-size: 13px; font-weight: 800; color: #1565c0; }
     .p2p-card-fare { font-size: 14px; font-weight: 900; color: #0f766e; margin-left: auto; }
     .p2p-card-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
-    .p2p-timeline-bar { display: flex; height: 24px; border-radius: 999px; overflow: hidden; margin: 10px 0 4px; background: #e2e8f0; }
+    /* ★ 時間線列：橫條佔滿闊度，右端係預計到達時間（卡頭右上角係價錢） */
+    .p2p-timeline-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
+    .p2p-timeline-bar { flex: 1; min-width: 0; display: flex; height: 24px; border-radius: 999px; overflow: hidden; background: #e2e8f0; }
+    .p2p-timeline-arrive { flex-shrink: 0; font-size: 13px; font-weight: 900; color: #1565c0; white-space: nowrap; text-align: right; line-height: 1.15; }
+    .p2p-timeline-arrive .arrive-sub { display: block; font-size: 10.5px; font-weight: 700; color: #64748b; }
+    /* ★ 段標籤列：每段永遠顯示（唔理橫條入面夠唔夠位寫字），步行段唔會再空白 */
+    .p2p-leg-strip { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; font-size: 11.5px; font-weight: 700; color: #475569; margin-top: 6px; }
+    .p2p-leg-chip { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+    .p2p-leg-chip.is-walk { background: #f8fafc; }
+    .p2p-leg-sep { color: #94a3b8; font-weight: 900; }
     .p2p-timeline-seg { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #fff; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px; }
     .p2p-timeline-seg.is-walk { color: #475569; }
     .p2p-leg-list { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -1356,16 +1364,30 @@ function sortP2PResultsList(list) {
 }
 
 /* ---------- P2P 時間線：每條結果 = 分段橫條 + 逐段時間線 ---------- */
-/* 時間全部用現有已計好嘅數（步行分鐘、車程分鐘、車費、到達時間），唔估新數。
-   港鐵多段時，總車程按站數比例分落每段，標明係「約」。 */
+/* 步行段永遠唔可以留白：之前橫條入面嘅段標籤只喺段闊 ≥14% 先顯示，
+   短步行段（例如 211A 全程 34 分鐘，頭尾步行各只佔幾 %）就會變成一截
+   無字嘅灰色，詳情又預設收起，用戶就見到步行時間「完全 show 唔到」。
+   修正：(1) 步行分鐘有後備計算，(2) 橫條下面加一列永遠顯示嘅段標籤，
+   每段都寫明係咩車／行路＋幾多分鐘，唔理段闊。 */
+function p2pSafeWalkMin(distM, existingMin) {
+  if (isFinite(existingMin) && existingMin > 0) return Math.round(existingMin);
+  // 後備：用直線距離估算（calcWalkMinutes15x：5 km/h 再 ×1.5，約 3.3 km/h 有效步速）
+  if (isFinite(distM) && distM > 0 && typeof calcWalkMinutes15x === "function") return Math.max(1, Math.round(calcWalkMinutes15x(distM)));
+  return 1; // 連距離都冇，至少顯示 1 分鐘，唔好留白
+}
+function p2pFmtDistM(distM) {
+  return (distM != null && isFinite(distM)) ? `${Math.round(distM)} m` : "—";
+}
 function p2pLegsForItem(item) {
   const legs = [];
   const walkColor = "#94a3b8";
-  legs.push({ kind: "walk", icon: "🚶", color: walkColor, short: "步行", title: "步行去上車站", sub: `出發地 → ${item.boardStopName}`, detail: `${item.origDistM} m`, min: item.walkOrigMin || 0 });
+  const walkOrigMin = p2pSafeWalkMin(item.origDistM, item.walkOrigMin);
+  const walkDestMin = p2pSafeWalkMin(item.destDistM, item.walkDestMin);
+  legs.push({ kind: "walk", icon: "🚶", color: walkColor, short: "步行", title: "步行去上車站", sub: `出發地 → ${item.boardStopName}`, detail: `${p2pFmtDistM(item.origDistM)}`, min: walkOrigMin });
   if (item.isMtr) {
     const mtrLegs = Array.isArray(item.mtrLegs) && item.mtrLegs.length ? item.mtrLegs : [{ line: (item.mtrPayload && item.mtrPayload.boardLine) || "", from: (item.mtrPayload && item.mtrPayload.originSta) || "", to: (item.mtrPayload && item.mtrPayload.destSta) || "", stopsCount: 0 }];
     const totalStops = mtrLegs.reduce((a, l) => a + Math.max(1, l.stopsCount || 0), 0) || mtrLegs.length;
-    const rideTotal = item.rideMin || 0;
+    const rideTotal = Math.max(1, item.rideMin || 0);
     mtrLegs.forEach((l, idx) => {
       const meta = MTR_LINES[l.line] || { name: "港鐵", shortName: "港鐵", color: "#be123c" };
       const share = Math.max(1, l.stopsCount || 0) / totalStops;
@@ -1376,16 +1398,16 @@ function p2pLegsForItem(item) {
       legs.push({ kind: "mtr", icon: "🚇", color: meta.color, short: meta.shortName, title: `${meta.name}`, sub: `${getMtrStationName(l.from)}站 → ${getMtrStationName(l.to)}站`, detail: l.stopsCount ? `乘 ${l.stopsCount} 站` : "", min, approx: mtrLegs.length > 1, fare: idx === 0 ? item.fare : null });
       const tf = (item.mtrTransfers || []).find(t => t.atSta === l.to);
       if (tf) {
-        const wMin = (typeof getMtrTransferWalkMin === "function") ? getMtrTransferWalkMin(tf.atSta, tf.isWalk) : 5;
+        const wMin = (typeof getMtrTransferWalkMin === "function") ? Math.max(1, getMtrTransferWalkMin(tf.atSta, tf.isWalk) || 0) : 5;
         legs.push({ kind: "transfer", icon: "🔄", color: "#f59e0b", short: "轉綫", title: `轉綫：${getMtrStationName(tf.atSta)}轉${(MTR_LINES[tf.toLine] || {}).name || "港鐵"}`, sub: `${getMtrStationName(tf.atSta)}站內轉綫`, detail: `約行 ${wMin} 分鐘`, min: wMin });
       }
     });
   } else {
     const tagColor = item.coKey === "kmb" ? "#e53935" : item.coKey === "ctb" ? "#eab308" : item.coKey === "gmb" ? "#16a34a" : "#f97316";
     const stops = (item.alightSeq && item.boardSeq) ? Math.max(0, item.alightSeq - item.boardSeq) : null;
-    legs.push({ kind: "bus", icon: "🚌", color: tagColor, short: item.routeCode, title: `${item.routeCode} · ${item.coLabel}（往${item.destText}）`, sub: `${item.boardStopName} → ${item.alightStopName}`, detail: stops != null ? `乘 ${stops} 站` : "", min: item.rideMin || 0, fare: item.fare });
+    legs.push({ kind: "bus", icon: "🚌", color: tagColor, short: item.routeCode, title: `${item.routeCode} · ${item.coLabel}（往${item.destText}）`, sub: `${item.boardStopName} → ${item.alightStopName}`, detail: stops != null ? `乘 ${stops} 站` : "", min: Math.max(1, item.rideMin || 0), fare: item.fare });
   }
-  legs.push({ kind: "walk", icon: "🚶", color: walkColor, short: "步行", title: "步行去目的地", sub: `${item.alightStopName} → 目的地`, detail: `${item.destDistM} m`, min: item.walkDestMin || 0 });
+  legs.push({ kind: "walk", icon: "🚶", color: walkColor, short: "步行", title: "步行去目的地", sub: `${item.alightStopName} → 目的地`, detail: `${p2pFmtDistM(item.destDistM)}`, min: walkDestMin });
   return legs;
 }
 
@@ -1438,6 +1460,12 @@ function renderP2PResultsTable() {
       </li>`;
     }).join("");
 
+    const arriveChip = item.hasLiveEta
+      ? `<div class="p2p-timeline-arrive">到 ${arriveHtml}<span class="arrive-sub">預計到達</span></div>`
+      : `<div class="p2p-timeline-arrive">約 ${totalTripMin} 分鐘後<span class="arrive-sub">預計到達</span></div>`;
+    // 段標籤列：每段永遠顯示，唔理橫條夠唔夠位（短步行段之前就係喺呢度留白）
+    const stripHtml = legs.map(l => `<span class="p2p-leg-chip${l.kind === "walk" ? " is-walk" : ""}">${l.icon} ${escHtml(l.short || "")} ${l.approx ? "約 " : ""}${l.min}分</span>`).join(`<span class="p2p-leg-sep">›</span>`);
+
     const card = document.createElement("div");
     card.className = "p2p-result-card" + (!item.hasLiveEta ? " p2p-row-no-eta" : "");
     card.setAttribute("role", "button");
@@ -1445,11 +1473,14 @@ function renderP2PResultsTable() {
     card.innerHTML = `
       <div class="p2p-card-head">
         <span class="p2p-card-total">${item.hasLiveEta ? `全程約 ${totalTripMin} 分鐘` : `車程約 ${item.rideMin} 分鐘`}</span>
-        <span class="p2p-card-arrive">預計 ${arriveHtml} 到達</span>
         <span class="p2p-card-fare">${fareStr}</span>
       </div>
       <div class="p2p-card-sub">${item.isMtr ? "🚇 " : "🚌 "}${escHtml(item.routeCode)} · 往${escHtml(item.destText)} · ${escHtml(item.coLabel)}${hereBadge} · ${escHtml(waitStr)}</div>
-      <div class="p2p-timeline-bar" role="img" aria-label="行程分段：${legs.map(l => `${l.title}約${l.min}分鐘`).join("、")}">${barHtml}</div>
+      <div class="p2p-timeline-row">
+        <div class="p2p-timeline-bar" role="img" aria-label="行程分段：${legs.map(l => `${l.title}約${l.min}分鐘`).join("、")}">${barHtml}</div>
+        ${arriveChip}
+      </div>
+      <div class="p2p-leg-strip" aria-label="每段時間：${legs.map(l => `${l.title}約${l.min}分鐘`).join("、")}">${stripHtml}</div>
       <button type="button" class="p2p-details-toggle" aria-expanded="false">📋 詳情 ▾</button>
       <div class="p2p-leg-details" hidden><ul class="p2p-leg-list">${legsHtml}</ul></div>
     `;

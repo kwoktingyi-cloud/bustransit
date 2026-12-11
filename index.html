@@ -369,6 +369,11 @@
     .home-row-title { font-size: 15px; font-weight: 800; color: #0f172a; }
     .home-row-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
     .home-row-eta { font-size: 13px; font-weight: 800; color: #1565c0; text-align: right; flex-shrink: 0; }
+    /* ★ Bug 2 修正：主頁冇班次嘅路線灰色、放最底（行仲喺度，撳得入去） */
+    .home-row-no-eta { opacity: 0.55; }
+    .home-row-no-eta .home-row-title { color: #94a3b8; }
+    .home-row-no-eta .home-row-sub { color: #b6c2cf; }
+    .home-row-no-eta .home-row-eta { color: #94a3b8; }
     .home-empty { padding: 14px; text-align: center; font-size: 12.5px; color: #64748b; }
     .home-place-btn { min-height: 40px; font-size: 13px; }
 
@@ -943,24 +948,24 @@
        js/fare.js 掛鈎 renderStopList、js/mtr-ui.js 包裝 setBottomSheetState）
        同即時執行嘅 IIFE（js/p2p.js 注入介面、js/app.js 綁定事件）都依賴
        前面檔案已經載入；啟動呼叫 init() 等全部喺最後嘅 js/app.js 先執行。
-       版本號統一用 ?v=ui5，改 code 嗰陣一齊改呢個號就得。 -->
-  <script src="js/config.js?v=ui5"></script>
-  <script src="js/api.js?v=ui5"></script>
-  <script src="js/state.js?v=ui5"></script>
-  <script src="js/map.js?v=ui5"></script>
-  <script src="js/sun.js?v=ui5"></script>
-  <script src="js/utils.js?v=ui5"></script>
-  <script src="js/notify.js?v=ui5"></script>
-  <script src="js/core.js?v=ui5"></script>
-  <script src="js/eta.js?v=ui5"></script>
-  <script src="js/transfer.js?v=ui5"></script>
-  <script src="js/sheet.js?v=ui5"></script>
-  <script src="js/routelist.js?v=ui5"></script>
-  <script src="js/fare.js?v=ui5"></script>
-  <script src="js/mtr.js?v=ui5"></script>
-  <script src="js/p2p.js?v=ui5"></script>
-  <script src="js/mtr-ui.js?v=ui5"></script>
-  <script src="js/home.js?v=ui5"></script>
-  <script src="js/app.js?v=ui5"></script>
+       版本號統一用 ?v=ui7，改 code 嗰陣一齊改呢個號就得。 -->
+  <script src="js/config.js?v=ui7"></script>
+  <script src="js/api.js?v=ui7"></script>
+  <script src="js/state.js?v=ui7"></script>
+  <script src="js/map.js?v=ui7"></script>
+  <script src="js/sun.js?v=ui7"></script>
+  <script src="js/utils.js?v=ui7"></script>
+  <script src="js/notify.js?v=ui7"></script>
+  <script src="js/core.js?v=ui7"></script>
+  <script src="js/eta.js?v=ui7"></script>
+  <script src="js/transfer.js?v=ui7"></script>
+  <script src="js/sheet.js?v=ui7"></script>
+  <script src="js/routelist.js?v=ui7"></script>
+  <script src="js/fare.js?v=ui7"></script>
+  <script src="js/mtr.js?v=ui7"></script>
+  <script src="js/p2p.js?v=ui7"></script>
+  <script src="js/mtr-ui.js?v=ui7"></script>
+  <script src="js/home.js?v=ui7"></script>
+  <script src="js/app.js?v=ui7"></script>
 </body>
 </html>
