@@ -7,6 +7,17 @@
    防曬（js/sun.js）同落車提示一律唔掂，呢個檔案完全唔改嗰兩樣嘢。
    ========================================================================= */
 
+/* ---------- 相容墊片：萬一瀏覽器仲用緊舊版 config.js 快取 ---------- */
+/* 舊版 config.js 冇以下全域變數（PR #2 先加），新版 home.js 一引用就會
+   ReferenceError，成個主頁載入失敗。呢度先探測，缺失就補返預設值。
+   同時 index.html 已將全部 JS 嘅 ?v= 改做 ui3，迫瀏覽器重新下載新版。 */
+try { void FAV_STORAGE_KEY; } catch (e) { FAV_STORAGE_KEY = "bus_fav_v1"; }
+try { void RECENT_STORAGE_KEY; } catch (e) { RECENT_STORAGE_KEY = "bus_recent_v1"; }
+try { void PLACES_STORAGE_KEY; } catch (e) { PLACES_STORAGE_KEY = "bus_places_v1"; }
+try { void etaDisplayMode; } catch (e) { etaDisplayMode = "minutes"; }
+try { void homeRadiusM; } catch (e) { homeRadiusM = 400; }
+try { void mtrScheduleLoadFailed; } catch (e) { mtrScheduleLoadFailed = false; }
+
 /* ---------- 收藏 / 最近 / 地點儲存（localStorage，唔使帳戶） ---------- */
 function _loadJson(key, fallback) {
   try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
