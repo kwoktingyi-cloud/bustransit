@@ -693,6 +693,20 @@ function estimateOfficialMtrZoneFare(origCode, destCode, boardLine = "") {
   return 19.8;
 }
 
+// ★ UI 改善：轉線步行分鐘（同路網圖一致：同台 3 分鐘 / 一般 5 分鐘 / 行路轉線 6 分鐘）
+var MTR_FAST_TRANSFER_STATIONS = new Set(["MOK", "PRE", "YMT", "ADM", "NOP", "QUB", "YAT", "TIK", "LAK", "HUH", "TAW", "NAC"]);
+function getMtrTransferWalkMin(atSta, isWalk) {
+  if (isWalk) return 6;
+  return MTR_FAST_TRANSFER_STATIONS.has(atSta) ? 3 : 5;
+}
+function describeMtrTransfer(tf) {
+  const atName = getMtrStationName(tf.atSta);
+  const toLineName = (MTR_LINES[tf.toLine] && MTR_LINES[tf.toLine].shortName) || tf.toLine;
+  const walkMin = getMtrTransferWalkMin(tf.atSta, tf.isWalk);
+  if (tf.isWalk) return `${atName}行去${getMtrStationName(tf.toSta)}（約行 ${walkMin} 分鐘）`;
+  return `${atName}轉${toLineName}（轉線約行 ${walkMin} 分鐘）`;
+}
+
 function getMtrAdultFare(origCode, destCode, boardLine = "") {
   if (!origCode || !destCode || origCode === destCode) return 0;
   const key = `${origCode}_${destCode}`;

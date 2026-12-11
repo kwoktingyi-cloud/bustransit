@@ -38,7 +38,12 @@ function computeNextCharUsage(baseRoutes, inputStr) {
 
 function minutesAndLabel(etaISO) {
   if (!etaISO) return { minutes: 999, label: "" };
-  const diffMin = Math.round((new Date(etaISO) - new Date()) / 60000);
+  const d = new Date(etaISO);
+  const diffMin = Math.round((d - new Date()) / 60000);
+  // ★ UI 改善：時鐘模式直接顯示到達時間（HH:MM），唔係倒數分鐘
+  if (typeof etaDisplayMode !== "undefined" && etaDisplayMode === "clock") {
+    return { minutes: diffMin, label: isNaN(d.getTime()) ? "" : `${formatTimeHHMM(d)} 到達` };
+  }
   if (diffMin <= 0) return { minutes: diffMin, label: "即將到達" };
   return { minutes: diffMin, label: `約 ${diffMin} 分鐘` };
 }
@@ -60,6 +65,10 @@ function formatDetailLine(item) {
   const isNotDeparted = remark.includes("未開出");
 
   let text = `${timeStr} ${label}`;
+  // ★ UI 改善：時鐘模式唔重複顯示兩次時間，淨係顯示「HH:MM 到達」
+  if (typeof etaDisplayMode !== "undefined" && etaDisplayMode === "clock" && etaTime) {
+    text = `${formatTimeHHMM(etaTime)} 到達`;
+  }
   if (isNotDeparted || isScheduled) text += " 未開出";
   else if (remark) text += " " + remark;
 
@@ -69,5 +78,22 @@ function formatDetailLine(item) {
 
 function formatTimeHHMM(date) {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+// ★ UI 改善：ETA 載入失敗嗰行（文字 + 重試掣），同「真係冇班次」分開
+function makeEtaRetryRow(message, onRetry) {
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 2px;font-size:12.5px;color:#b91c1c;font-weight:700;";
+  const span = document.createElement("span");
+  span.textContent = message;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-retry";
+  btn.textContent = "↻ 重試";
+  btn.setAttribute("aria-label", "重新載入班次時間");
+  btn.onclick = (e) => { e.stopPropagation(); if (typeof onRetry === "function") onRetry(); };
+  wrap.appendChild(span);
+  wrap.appendChild(btn);
+  return wrap;
 }
 

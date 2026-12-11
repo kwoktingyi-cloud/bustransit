@@ -441,7 +441,25 @@ async function ensureP2PFullRouteStopDatabase() {
     }
     #mtrCardsContainer { margin-top: 4px; touch-action: pan-y; }
     .mtr-dir-card { background: #ffffff; border-radius: 14px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06); }
-    @media (max-width: 767px) { .mtr-dir-card.mobile-hidden { display: none; } }
+    /* ★ UI 改善：手機版港鐵卡全部垂直堆疊，唔再一次一張（mobile-hidden 已停用） */
+    .mtr-dir-card { margin-bottom: 10px; }
+    .mtr-card-header-btn { display: block; width: 100%; text-align: left; border: none; padding: 12px 14px; color: #ffffff; cursor: pointer; margin: 0; border-radius: 0; }
+    .mtr-card-fare-hint { font-size: 12px; font-weight: 700; opacity: 0.95; margin-top: 2px; }
+    .mtr-line-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .mtr-line-filter-chip { min-height: 36px; padding: 6px 12px; font-size: 12px; font-weight: 800; border-radius: 999px; border: 2px solid #cbd5e1; background: #fff; color: #475569; margin: 0; cursor: pointer; }
+    .mtr-line-filter-chip.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .mtr-dest-en-sub { display: block; font-size: 11px; font-weight: 600; opacity: 0.9; }
+    .mtr-dest-fare-sub { display: block; font-size: 11.5px; font-weight: 800; background: rgba(0,0,0,0.28); border-radius: 6px; padding: 1px 6px; margin-top: 3px; }
+    .mtr-color-sta-item, .mtr-dest-sta-btn { min-height: 44px; }
+    .mtr-dir-chip { min-height: 36px; }
+    .btn-mtr-sheet-ctrl, .btn-mtr-nearest { min-height: 36px; }
+    /* ★ UI 改善：P2P 確認框 */
+    #p2pConfirmBox { margin: 10px 12px 0; padding: 12px; background: #eff6ff; border: 2px solid #1565c0; border-radius: 12px; font-size: 13px; }
+    #p2pConfirmBox .p2p-confirm-title { font-size: 14px; font-weight: 900; color: #0f172a; margin-bottom: 6px; }
+    #p2pConfirmBox .p2p-confirm-line { font-size: 12.5px; color: #334155; margin: 2px 0; }
+    #p2pConfirmBox .p2p-confirm-btns { display: flex; gap: 8px; margin-top: 10px; }
+    #p2pConfirmBox .p2p-confirm-apply { flex: 1; min-height: 44px; font-size: 14px; font-weight: 800; background: #1565c0; color: #fff; border: none; border-radius: 10px; margin: 0; }
+    #p2pConfirmBox .p2p-confirm-cancel { min-height: 44px; font-size: 13px; font-weight: 700; border-radius: 10px; margin: 0; }
     .mtr-card-header { padding: 12px 14px; color: #ffffff; display: flex; flex-direction: column; gap: 3px; }
     .mtr-card-line-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 800; }
     .mtr-line-pill { background: rgba(0,0,0,0.22); padding: 2px 8px; border-radius: 999px; }
@@ -1249,7 +1267,7 @@ async function runP2P800mSearch() {
   renderP2PResultsTable();
   if (statusEl) {
     const activeCount = p2pResults.filter(r => p2pIncludeMtr || !r.isMtr).length;
-    statusEl.textContent = `✅ 共搵到 ${activeCount} 個 800m 直達方案（撳路線即自動設定及展開上車站）`;
+    statusEl.textContent = `✅ 共搵到 ${activeCount} 個 800m 直達方案（撳路線睇詳情，確認後先套用）`;
   }
 }
 
@@ -1369,9 +1387,41 @@ function renderP2PResultsTable() {
       <td>${arriveHtml}</td>
     `;
 
-    tr.onclick = () => applyP2PSelectedRoute(item);
+    // ★ UI 改善：撳路線先顯示詳情確認框，確認後先套用（唔再一撳即刻跳走）
+    tr.onclick = () => showP2PConfirm(item);
     tbody.appendChild(tr);
   });
+}
+
+// ★ UI 改善：P2P 確認步驟 — 顯示完整詳情，撳「套用」先至執行
+function showP2PConfirm(item) {
+  let box = document.getElementById("p2pConfirmBox");
+  if (box) box.remove();
+  box = document.createElement("div");
+  box.id = "p2pConfirmBox";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "確認套用呢條路線");
+  const fareStr = item.fare > 0 ? `$${Number(item.fare.toFixed(1))}` : "--";
+  const etaStr = item.hasLiveEta
+    ? (item.nextWaitMin <= 0 ? "即將到達" : `${item.nextWaitMin} 分鐘後開出`)
+    : "暫無班次資料";
+  const arriveStr = item.hasLiveEta ? formatTimeHHMM(item.estArriveDate) : "--:--";
+  box.innerHTML = `
+    <div class="p2p-confirm-title">${item.isMtr ? "🚇 " : "🚌 "}${item.routeCode} · 往${item.destText}</div>
+    <div class="p2p-confirm-line">上車：${item.boardStopName}（${item.origDistM} m，步行約 ${item.walkOrigMin} 分鐘）</div>
+    <div class="p2p-confirm-line">落車：${item.alightStopName}（${item.destDistM} m，步行約 ${item.walkDestMin} 分鐘）</div>
+    <div class="p2p-confirm-line">車費 ${fareStr} ｜ 車程約 ${item.rideMin} 分鐘 ｜ 下班車 ${etaStr} ｜ 預計 ${arriveStr} 到達</div>
+    <div class="p2p-confirm-line" style="color:#64748b;">${item.coLabel}</div>
+    <div class="p2p-confirm-btns">
+      <button type="button" class="p2p-confirm-apply" id="btnP2PConfirmApply">✅ 套用呢條路線</button>
+      <button type="button" class="p2p-confirm-cancel" id="btnP2PConfirmCancel">✕ 取消</button>
+    </div>`;
+  const wrap = document.querySelector(".p2p-table-wrap");
+  if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(box, wrap);
+  else document.getElementById("p2p-nav-modal").appendChild(box);
+  document.getElementById("btnP2PConfirmApply").onclick = () => { box.remove(); applyP2PSelectedRoute(item); };
+  document.getElementById("btnP2PConfirmCancel").onclick = () => box.remove();
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 const _origOnStopClickedGuard = onStopClicked;
