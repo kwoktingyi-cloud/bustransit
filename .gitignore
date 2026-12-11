@@ -1,0 +1,10 @@
+# Bus Transit — 唔應該入 git 嘅嘢
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.env
+dist/
+coverage/
+.vscode/
+.idea/
