@@ -78,6 +78,7 @@ let selectedEtaStatus = null;
 
 let map = null;
 let stopsLayer = null;
+let mtrNetworkLayer = null; // 港鐵全綫站點＋直線連接（js/map.js renderMtrNetworkOnMap）
 let userLat = null;
 let userLon = null;
 let userLocationMarker = null;

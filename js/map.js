@@ -23,6 +23,59 @@ function renderUserLocationSpot() {
     .bindPopup("📍 <b>你的目前位置</b>");
 }
 
+/* ---------- 港鐵全綫站點＋直線連接（地圖層） ---------- */
+/* 全部 98 個港鐵站都畫出嚟：每站一個圓點，顏色按所屬綫；
+   轉車站用 conic-gradient 分色（兩綫一半一半，三綫各佔三分一）。
+   同綫相鄰車站用直線連起（唔係導航路線，只係示意連接）。
+   撳圓點 → 開嗰個站嘅港鐵實時到站。層可以喺地圖圖層控制開關，預設開。 */
+function mtrStationDotHtml(code) {
+  const lines = (typeof MTR_STATION_LINES !== "undefined" && MTR_STATION_LINES[code]) || ["TWL"];
+  const colors = lines.map(l => (MTR_LINES[l] && MTR_LINES[l].color) || "#334155");
+  const bg = colors.length === 1
+    ? colors[0]
+    : `conic-gradient(${colors.map((c, i) => `${c} ${(i * 360 / colors.length).toFixed(0)}deg ${( (i + 1) * 360 / colors.length).toFixed(0)}deg`).join(", ")})`;
+  return `<div class="mtr-map-dot" style="background:${bg};" title="${(MTR_STATIONS[code] || {}).tc || code}站"></div>`;
+}
+
+function renderMtrNetworkOnMap() {
+  if (!map || typeof MTR_STATIONS === "undefined" || typeof MTR_LINES === "undefined") return;
+  if (mtrNetworkLayer && map.hasLayer(mtrNetworkLayer)) map.removeLayer(mtrNetworkLayer);
+  mtrNetworkLayer = L.layerGroup();
+  // 先畫綫（底層），再畫站點圓點（面層）
+  Object.entries(MTR_LINES).forEach(([, lineObj]) => {
+    const pts = (lineObj.stations || [])
+      .map(code => MTR_STATIONS[code])
+      .filter(s => s && isFinite(s.lat) && isFinite(s.lon))
+      .map(s => [s.lat, s.lon]);
+    if (pts.length >= 2) {
+      L.polyline(pts, { color: lineObj.color, weight: 3, opacity: 0.65 }).addTo(mtrNetworkLayer);
+    }
+  });
+  Object.entries(MTR_STATIONS).forEach(([code, info]) => {
+    if (!isFinite(info.lat) || !isFinite(info.lon)) return;
+    const icon = L.divIcon({
+      className: "",
+      html: mtrStationDotHtml(code),
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
+    });
+    const marker = L.marker([info.lat, info.lon], { icon, zIndexOffset: 800, keyboard: false });
+    const linesText = ((MTR_STATION_LINES[code] || []).map(l => (MTR_LINES[l] || {}).name || l)).join("、");
+    marker.bindPopup(`<b>🚇 港鐵${info.tc}站</b><br>${info.en}<br>${linesText}<br><span style="color:#64748b;font-size:12px;">撳入去睇實時到站時間</span>`);
+    marker.on("click", () => openMtrStationFromMap(code));
+    marker.addTo(mtrNetworkLayer);
+  });
+  mtrNetworkLayer.addTo(map);
+}
+
+/* 喺地圖撳港鐵站圓點：收起巴士抽屜、拉起港鐵抽屜、載入嗰個站嘅實時班次 */
+function openMtrStationFromMap(code) {
+  if (!MTR_STATIONS || !MTR_STATIONS[code]) return;
+  if (typeof setBottomSheetState === "function") setBottomSheetState("collapsed");
+  if (typeof setMtrSheetState === "function") setMtrSheetState("half");
+  if (typeof selectMtrStation === "function") selectMtrStation(code, true);
+}
+
 function initMap() {
   if (map) return;
 
@@ -59,7 +112,7 @@ function initMap() {
     }
   });
 
-  L.control.layers(
+  const layerControl = L.control.layers(
     {
       "🇭🇰 香港官方中文地圖": hkGovLayer,
       "🗺️ 現代簡潔地圖 (Carto)": cartoLayer,
@@ -70,6 +123,8 @@ function initMap() {
   ).addTo(map);
 
   stopsLayer = L.layerGroup().addTo(map);
+  renderMtrNetworkOnMap();
+  if (layerControl && mtrNetworkLayer) layerControl.addOverlay(mtrNetworkLayer, "🚇 港鐵站及路綫");
 
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(

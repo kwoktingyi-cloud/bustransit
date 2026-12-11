@@ -6,6 +6,8 @@
    附近路線、ETA 分鐘 ⇄ 時間切換、地圖切換掣、無障礙屬性。
    （2026-12-11 更新：屋企 / 公司分頁已移除；儀表板放大，佔滿抽屜；
    加入 地圖 / 搜尋 檢視切換。）
+   （2026-12-11 更新：主頁檢視改做 附近 / 巴士／小巴 / 港鐵搜尋，
+   撳港鐵會自動打開揀站器並聚焦搜尋框。）
    防曬（js/sun.js）同落車提示一律唔掂，呢個檔案完全唔改嗰兩樣嘢。
    ========================================================================= */
 
@@ -153,6 +155,7 @@ function initEtaToggleButton() {
 
 /* ---------- 主頁 ETA 儀表板 ---------- */
 var homeActiveTab = "nearby"; // nearby | saved（屋企 / 公司已移除）
+var homeView = "nearby"; // nearby | bus | mtr — 主頁檢視：附近 / 巴士／小巴 / 港鐵
 var homeRenderToken = 0;
 var homeSearchMode = false; // true = 搜尋檢視（顯示虛擬鍵盤＋路線列表，唔係儀表板）
 var homeDashboardExpandedOnce = false;
@@ -162,15 +165,14 @@ function refreshHomeDashboardIfShown() {
   if (container && container.dataset.homeDashboard === "1") renderHomeDashboard();
 }
 
-/* 儀表板檢視切換：附近 / 收藏 / 地圖 / 搜尋 */
+/* 主頁檢視切換：附近 / 巴士／小巴 / 港鐵
+   - 附近：主頁儀表板（入面再分 附近 / 收藏兩個分頁）
+   - 巴士／小巴：原有路線搜尋（虛擬鍵盤＋路線列表）
+   - 港鐵：收起巴士抽屜、拉起港鐵抽屜，自動打開揀站器並聚焦搜尋框 */
 function setHomeView(view) {
   const sheet = document.getElementById("bottom-sheet");
-  if (view === "map") {
-    if (sheet) sheet.classList.remove("home-dashboard");
-    setBottomSheetState("collapsed");
-    return;
-  }
-  if (view === "search") {
+  if (view === "bus") {
+    homeView = "bus";
     homeSearchMode = true;
     if (sheet) sheet.classList.remove("home-dashboard");
     // 顯示原有搜尋列表（虛擬鍵盤＋「請先輸入」提示），唔再顯示儀表板
@@ -182,13 +184,38 @@ function setHomeView(view) {
       back.type = "button";
       back.className = "btn-eta-toggle home-back-btn";
       back.textContent = "← 返回主頁";
-      back.onclick = () => { homeSearchMode = false; renderHomeDashboard(); };
+      back.onclick = () => { homeSearchMode = false; homeView = "nearby"; renderHomeDashboard(); };
       container.appendChild(back);
     }
     return;
   }
+  if (view === "mtr") {
+    homeView = "mtr";
+    homeSearchMode = false;
+    if (sheet) sheet.classList.remove("home-dashboard");
+    // 收起巴士抽屜（半開／全開會將港鐵抽屜壓返後面），再拉起港鐵抽屜
+    if (typeof setBottomSheetState === "function") setBottomSheetState("collapsed");
+    if (typeof setMtrSheetState === "function") setMtrSheetState("half");
+    // 自動打開揀站器並聚焦搜尋框，等用戶即刻打站名
+    setTimeout(() => {
+      const panel = document.getElementById("mtrColorDropdownPanel");
+      const filterInp = document.getElementById("mtrStaFilterInput");
+      if (panel) {
+        mtrDropdownOpen = true;
+        panel.classList.add("open");
+        if (filterInp) filterInp.value = "";
+        if (typeof renderMtrColorStationPicker === "function") renderMtrColorStationPicker("");
+      }
+      if (filterInp) {
+        try { filterInp.focus({ preventScroll: false }); } catch (e) { filterInp.focus(); }
+        if (filterInp.scrollIntoView) { try { filterInp.scrollIntoView({ block: "nearest" }); } catch (e) {} }
+      }
+    }, 200);
+    return;
+  }
   homeSearchMode = false;
-  homeActiveTab = view;
+  homeView = "nearby";
+  homeActiveTab = view === "saved" ? "saved" : "nearby";
   renderHomeDashboard();
 }
 
@@ -248,11 +275,30 @@ function renderHomeDashboard() {
     }
   }
 
+  // 主頁檢視切換：附近 / 巴士／小巴 / 港鐵（地圖改做港鐵搜尋）
   const tabs = document.createElement("div");
   tabs.className = "home-tabs";
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "主頁檢視");
-  [["nearby", "📍 附近"], ["saved", "⭐ 收藏"]].forEach(([key, label]) => {
+  [["nearby", "📍 附近"], ["bus", "🔍 巴士／小巴"], ["mtr", "🚇 港鐵搜尋"]].forEach(([key, label]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "home-tab" + (homeView === key ? " active" : "");
+    b.textContent = label;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(homeView === key));
+    b.setAttribute("aria-label", key === "nearby" ? "附近路線同收藏" : key === "bus" ? "搜尋巴士或專線小巴路線" : "搜尋港鐵站");
+    b.onclick = () => setHomeView(key);
+    tabs.appendChild(b);
+  });
+  container.appendChild(tabs);
+
+  // 附近檢視入面再分 附近 / 收藏兩個分頁
+  const subTabs = document.createElement("div");
+  subTabs.className = "home-tabs home-sub-tabs";
+  subTabs.setAttribute("role", "tablist");
+  subTabs.setAttribute("aria-label", "附近或收藏");
+  [["nearby", "📍 附近路線"], ["saved", "⭐ 收藏"]].forEach(([key, label]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "home-tab" + (homeActiveTab === key ? " active" : "");
@@ -260,19 +306,9 @@ function renderHomeDashboard() {
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(homeActiveTab === key));
     b.onclick = () => setHomeView(key);
-    tabs.appendChild(b);
+    subTabs.appendChild(b);
   });
-  // 檢視切換：地圖（收起抽屜睇地圖）／搜尋（虛擬鍵盤打路線號碼）
-  [["map", "🗺️ 地圖"], ["search", "🔍 搜尋"]].forEach(([key, label]) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "home-tab home-view-btn";
-    b.textContent = label;
-    b.setAttribute("aria-label", key === "map" ? "切換去地圖檢視" : "切換去搜尋路線檢視");
-    b.onclick = () => setHomeView(key);
-    tabs.appendChild(b);
-  });
-  container.appendChild(tabs);
+  container.appendChild(subTabs);
 
   const body = document.createElement("div");
   body.className = "home-dashboard-body";
@@ -527,6 +563,7 @@ renderRouteList = function () {
   if (!currentRoute && !currentInput) {
     // 搜尋檢視只喺輸入期間維持；清返空就返去主頁儀表板
     if (homeSearchMode) homeSearchMode = false;
+    homeView = "nearby";
     renderHomeDashboard();
     return;
   }
