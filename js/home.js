@@ -2,8 +2,10 @@
    Bus Transit — js/home.js
    ★ UI 改善（2026-12-11），載入順序 17/18（mtr-ui.js 之後、app.js 之前，
    等 init() 執行時以下包裝已經生效）。
-   內容：主頁 ETA 儀表板（附近 / 收藏 / 屋企 / 公司）、收藏＋最近記錄、
-   屋企 / 公司地點、附近路線、ETA 分鐘 ⇄ 時間切換、地圖切換掣、無障礙屬性。
+   內容：主頁 ETA 儀表板（附近 / 收藏）、收藏＋最近記錄、
+   附近路線、ETA 分鐘 ⇄ 時間切換、地圖切換掣、無障礙屬性。
+   （2026-12-11 更新：屋企 / 公司分頁已移除；儀表板放大，佔滿抽屜；
+   加入 地圖 / 搜尋 檢視切換。）
    防曬（js/sun.js）同落車提示一律唔掂，呢個檔案完全唔改嗰兩樣嘢。
    ========================================================================= */
 
@@ -13,7 +15,6 @@
    同時 index.html 已將全部 JS 嘅 ?v= 改做 ui3，迫瀏覽器重新下載新版。 */
 try { void FAV_STORAGE_KEY; } catch (e) { FAV_STORAGE_KEY = "bus_fav_v1"; }
 try { void RECENT_STORAGE_KEY; } catch (e) { RECENT_STORAGE_KEY = "bus_recent_v1"; }
-try { void PLACES_STORAGE_KEY; } catch (e) { PLACES_STORAGE_KEY = "bus_places_v1"; }
 try { void etaDisplayMode; } catch (e) { etaDisplayMode = "minutes"; }
 try { void homeRadiusM; } catch (e) { homeRadiusM = 400; }
 try { void mtrScheduleLoadFailed; } catch (e) { mtrScheduleLoadFailed = false; }
@@ -32,8 +33,6 @@ function loadFavs() {
 function saveFavs(f) { _saveJson(FAV_STORAGE_KEY, f); }
 function loadRecents() { const r = _loadJson(RECENT_STORAGE_KEY, []); return Array.isArray(r) ? r : []; }
 function saveRecents(r) { _saveJson(RECENT_STORAGE_KEY, r.slice(0, 8)); }
-function loadPlaces() { const p = _loadJson(PLACES_STORAGE_KEY, {}); return p && typeof p === "object" ? p : {}; }
-function savePlaces(p) { _saveJson(PLACES_STORAGE_KEY, p); }
 
 function busFavKey(route, stopId) {
   return `${route.company || ""}|${route.route}|${route.service_type || "1"}|${stopId || ""}`;
@@ -153,12 +152,44 @@ function initEtaToggleButton() {
 })();
 
 /* ---------- 主頁 ETA 儀表板 ---------- */
-var homeActiveTab = "nearby"; // nearby | saved | home | work
+var homeActiveTab = "nearby"; // nearby | saved（屋企 / 公司已移除）
 var homeRenderToken = 0;
+var homeSearchMode = false; // true = 搜尋檢視（顯示虛擬鍵盤＋路線列表，唔係儀表板）
+var homeDashboardExpandedOnce = false;
 
 function refreshHomeDashboardIfShown() {
   const container = document.getElementById("routeList");
   if (container && container.dataset.homeDashboard === "1") renderHomeDashboard();
+}
+
+/* 儀表板檢視切換：附近 / 收藏 / 地圖 / 搜尋 */
+function setHomeView(view) {
+  const sheet = document.getElementById("bottom-sheet");
+  if (view === "map") {
+    if (sheet) sheet.classList.remove("home-dashboard");
+    setBottomSheetState("collapsed");
+    return;
+  }
+  if (view === "search") {
+    homeSearchMode = true;
+    if (sheet) sheet.classList.remove("home-dashboard");
+    // 顯示原有搜尋列表（虛擬鍵盤＋「請先輸入」提示），唔再顯示儀表板
+    _origRenderRouteListForHome();
+    const container = document.getElementById("routeList");
+    if (container) {
+      delete container.dataset.homeDashboard;
+      const back = document.createElement("button");
+      back.type = "button";
+      back.className = "btn-eta-toggle home-back-btn";
+      back.textContent = "← 返回主頁";
+      back.onclick = () => { homeSearchMode = false; renderHomeDashboard(); };
+      container.appendChild(back);
+    }
+    return;
+  }
+  homeSearchMode = false;
+  homeActiveTab = view;
+  renderHomeDashboard();
 }
 
 function homeRowEl(title, sub, etaText, onClick, starInfo) {
@@ -201,32 +232,54 @@ function homeRowEl(title, sub, etaText, onClick, starInfo) {
 function renderHomeDashboard() {
   const container = document.getElementById("routeList");
   if (!container || currentRoute || currentInput) return;
+  homeSearchMode = false;
   const myToken = ++homeRenderToken;
   container.dataset.homeDashboard = "1";
   container.innerHTML = "";
 
+  // 儀表板放大：抽屜加 class，CSS 會收起虛擬鍵盤、隱藏方向掣／車站區，
+  // 令 #routeList 佔滿成個抽屜；第一次顯示時將抽屜拉到全開。
+  const sheet = document.getElementById("bottom-sheet");
+  if (sheet) {
+    sheet.classList.add("home-dashboard");
+    if (!homeDashboardExpandedOnce && typeof setBottomSheetState === "function") {
+      homeDashboardExpandedOnce = true;
+      try { setBottomSheetState("full"); } catch (e) {}
+    }
+  }
+
   const tabs = document.createElement("div");
   tabs.className = "home-tabs";
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "主頁分頁");
-  [["nearby", "📍 附近"], ["saved", "⭐ 收藏"], ["home", "🏠 屋企"], ["work", "💼 公司"]].forEach(([key, label]) => {
+  tabs.setAttribute("aria-label", "主頁檢視");
+  [["nearby", "📍 附近"], ["saved", "⭐ 收藏"]].forEach(([key, label]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "home-tab" + (homeActiveTab === key ? " active" : "");
     b.textContent = label;
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(homeActiveTab === key));
-    b.onclick = () => { homeActiveTab = key; renderHomeDashboard(); };
+    b.onclick = () => setHomeView(key);
+    tabs.appendChild(b);
+  });
+  // 檢視切換：地圖（收起抽屜睇地圖）／搜尋（虛擬鍵盤打路線號碼）
+  [["map", "🗺️ 地圖"], ["search", "🔍 搜尋"]].forEach(([key, label]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "home-tab home-view-btn";
+    b.textContent = label;
+    b.setAttribute("aria-label", key === "map" ? "切換去地圖檢視" : "切換去搜尋路線檢視");
+    b.onclick = () => setHomeView(key);
     tabs.appendChild(b);
   });
   container.appendChild(tabs);
 
   const body = document.createElement("div");
+  body.className = "home-dashboard-body";
   container.appendChild(body);
 
   if (homeActiveTab === "nearby") renderHomeNearby(body, myToken);
-  else if (homeActiveTab === "saved") renderHomeSaved(body, myToken);
-  else renderHomePlace(body, homeActiveTab);
+  else renderHomeSaved(body, myToken);
 }
 
 function renderHomeNearby(body, myToken) {
@@ -464,76 +517,20 @@ function renderHomeSaved(body, myToken) {
   renderRecentList(recentsEl);
 }
 
-function renderHomePlace(body, kind) {
-  const places = loadPlaces();
-  const place = places[kind];
-  const label = kind === "home" ? "屋企" : "公司";
-  const title = document.createElement("div");
-  title.className = "home-section-title";
-  title.textContent = kind === "home" ? "🏠 屋企地點" : "💼 公司地點";
-  body.appendChild(title);
-  const box = document.createElement("div");
-  body.appendChild(box);
-  if (place) {
-    box.appendChild(homeRowEl(
-      `📍 ${place.name || label}`,
-      `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`,
-      null,
-      () => goToPlace(kind)
-    ));
-    const hint = document.createElement("div");
-    hint.className = "home-empty";
-    hint.textContent = `撳上面即刻開點對點導航，由現時位置去${label}。`;
-    box.appendChild(hint);
-  } else {
-    box.innerHTML = `<div class="home-empty">未設定${label}地點。設定之後，主頁撳一下就可以由現時位置規劃去${label}。</div>`;
-  }
-  const setBtn = document.createElement("button");
-  setBtn.type = "button";
-  setBtn.className = "btn-eta-toggle home-place-btn";
-  setBtn.textContent = place ? "📍 用現時位置更新" + label : "📍 用現時位置設定" + label;
-  setBtn.onclick = () => {
-    const saveHere = (lat, lon) => {
-      const p = loadPlaces();
-      p[kind] = { name: label, lat, lon, ts: Date.now() };
-      savePlaces(p);
-      showToast(`✅ 已設定${label}地點`);
-      renderHomeDashboard();
-    };
-    if (userLat != null && userLon != null) saveHere(userLat, userLon);
-    else requestSmartGeolocation(pos => saveHere(pos.coords.latitude, pos.coords.longitude), () => showToast("⚠️ 無法取得定位"));
-  };
-  box.appendChild(setBtn);
-
-  const recentsTitle = document.createElement("div");
-  recentsTitle.className = "home-section-title";
-  recentsTitle.textContent = "🕐 最近用過";
-  body.appendChild(recentsTitle);
-  const recentsEl = document.createElement("div");
-  body.appendChild(recentsEl);
-  renderRecentList(recentsEl);
-}
-
-function goToPlace(kind) {
-  const place = loadPlaces()[kind];
-  if (!place) return;
-  p2pDest = { lat: place.lat, lon: place.lon, name: place.name || (kind === "home" ? "屋企" : "公司") };
-  if (userLat != null && userLon != null) p2pOrigin = { lat: userLat, lon: userLon, name: "現時位置" };
-  openP2PModal();
-  const dInp = document.getElementById("p2pDestInput");
-  if (dInp) dInp.value = p2pDest.name;
-  updateP2PMarkersOnMap();
-}
 
 /* ---------- 包裝 renderRouteList：未輸入時顯示主頁儀表板 ---------- */
 var _origRenderRouteListForHome = renderRouteList;
 renderRouteList = function () {
   const container = document.getElementById("routeList");
+  const sheet = document.getElementById("bottom-sheet");
   if (container) delete container.dataset.homeDashboard;
   if (!currentRoute && !currentInput) {
+    // 搜尋檢視只喺輸入期間維持；清返空就返去主頁儀表板
+    if (homeSearchMode) homeSearchMode = false;
     renderHomeDashboard();
     return;
   }
+  if (sheet) sheet.classList.remove("home-dashboard");
   _origRenderRouteListForHome();
   // ★ UI 改善：路線列表每條加收藏星號（收藏成條路線，唔使入去先收藏）
   if (container) {

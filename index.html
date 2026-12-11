@@ -339,17 +339,29 @@
     .btn-star.is-fav { background: #fef3c7; border-color: #f59e0b; }
     .btn-retry { min-height: 36px; padding: 6px 12px; font-size: 12px; font-weight: 700; border-radius: 999px; background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; }
 
-    /* ★ UI 改善：主頁 ETA 儀表板（附近 / 收藏 / 屋企 / 公司） */
+    /* ★ UI 改善：主頁 ETA 儀表板（附近 / 收藏） */
+    /* ★ 2026-12-11 更新：屋企 / 公司已移除；儀表板放大佔滿抽屜 */
     .home-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
     .home-tab { flex: 1; min-height: 40px; padding: 8px 6px; font-size: 13px; font-weight: 800; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; margin: 0; }
     .home-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .home-tab.home-view-btn { background: #eff6ff; color: var(--primary-dark); border-color: #bfdbfe; }
+    .home-back-btn { width: 100%; min-height: 44px; margin-top: 8px; }
+    .home-dashboard-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+    /* 儀表板模式：收起 332px 固定高嘅鍵盤區、方向掣同車站區，#routeList 佔滿抽屜 */
+    #bottom-sheet.home-dashboard #step1-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #bottom-sheet.home-dashboard #step1-layout { height: auto; min-height: 0; max-height: none; flex: 1; margin-bottom: 0; border: none; background: transparent; padding: 0; }
+    #bottom-sheet.home-dashboard #route-search-area { flex: 1; min-height: 0; }
+    #bottom-sheet.home-dashboard #routeList { flex: 1; min-height: 0; border: none; padding: 0; display: flex; flex-direction: column; }
+    #bottom-sheet.home-dashboard #vk-container { display: none !important; }
+    #bottom-sheet.home-dashboard #step2-section, #bottom-sheet.home-dashboard #step3-section { display: none !important; }
+    #bottom-sheet.home-dashboard #primary-panel { padding-bottom: 16px !important; }
     .home-radius { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: #475569; }
     .home-radius button { min-height: 36px; padding: 6px 12px; font-size: 12px; margin: 0; border-radius: 999px; }
     .home-radius button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .home-section-title { font-size: 12px; font-weight: 800; color: #64748b; margin: 10px 0 4px; }
-    .home-row { display: flex; align-items: center; gap: 8px; padding: 9px 8px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 6px; background: #fff; cursor: pointer; }
+    .home-row { display: flex; align-items: center; gap: 8px; padding: 12px 10px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; background: #fff; cursor: pointer; }
     .home-row-main { flex: 1; min-width: 0; }
-    .home-row-title { font-size: 14px; font-weight: 800; color: #0f172a; }
+    .home-row-title { font-size: 15px; font-weight: 800; color: #0f172a; }
     .home-row-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
     .home-row-eta { font-size: 13px; font-weight: 800; color: #1565c0; text-align: right; flex-shrink: 0; }
     .home-empty { padding: 14px; text-align: center; font-size: 12.5px; color: #64748b; }
@@ -926,24 +938,24 @@
        js/fare.js 掛鈎 renderStopList、js/mtr-ui.js 包裝 setBottomSheetState）
        同即時執行嘅 IIFE（js/p2p.js 注入介面、js/app.js 綁定事件）都依賴
        前面檔案已經載入；啟動呼叫 init() 等全部喺最後嘅 js/app.js 先執行。
-       版本號統一用 ?v=ui3，改 code 嗰陣一齊改呢個號就得。 -->
-  <script src="js/config.js?v=ui3"></script>
-  <script src="js/api.js?v=ui3"></script>
-  <script src="js/state.js?v=ui3"></script>
-  <script src="js/map.js?v=ui3"></script>
-  <script src="js/sun.js?v=ui3"></script>
-  <script src="js/utils.js?v=ui3"></script>
-  <script src="js/notify.js?v=ui3"></script>
-  <script src="js/core.js?v=ui3"></script>
-  <script src="js/eta.js?v=ui3"></script>
-  <script src="js/transfer.js?v=ui3"></script>
-  <script src="js/sheet.js?v=ui3"></script>
-  <script src="js/routelist.js?v=ui3"></script>
-  <script src="js/fare.js?v=ui3"></script>
-  <script src="js/mtr.js?v=ui3"></script>
-  <script src="js/p2p.js?v=ui3"></script>
-  <script src="js/mtr-ui.js?v=ui3"></script>
-  <script src="js/home.js?v=ui3"></script>
-  <script src="js/app.js?v=ui3"></script>
+       版本號統一用 ?v=ui4，改 code 嗰陣一齊改呢個號就得。 -->
+  <script src="js/config.js?v=ui4"></script>
+  <script src="js/api.js?v=ui4"></script>
+  <script src="js/state.js?v=ui4"></script>
+  <script src="js/map.js?v=ui4"></script>
+  <script src="js/sun.js?v=ui4"></script>
+  <script src="js/utils.js?v=ui4"></script>
+  <script src="js/notify.js?v=ui4"></script>
+  <script src="js/core.js?v=ui4"></script>
+  <script src="js/eta.js?v=ui4"></script>
+  <script src="js/transfer.js?v=ui4"></script>
+  <script src="js/sheet.js?v=ui4"></script>
+  <script src="js/routelist.js?v=ui4"></script>
+  <script src="js/fare.js?v=ui4"></script>
+  <script src="js/mtr.js?v=ui4"></script>
+  <script src="js/p2p.js?v=ui4"></script>
+  <script src="js/mtr-ui.js?v=ui4"></script>
+  <script src="js/home.js?v=ui4"></script>
+  <script src="js/app.js?v=ui4"></script>
 </body>
 </html>

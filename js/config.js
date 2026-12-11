@@ -124,13 +124,12 @@ let gmbPrefetchLock = new Set();
 const STORAGE_KEY = "bus_app_state";
 const EXPIRY_TIME = 3600000;
 
-// ★ UI 改善（2026-12-11）：ETA 顯示模式、收藏 / 最近 / 屋企公司、附近半徑
+// ★ UI 改善（2026-12-11）：ETA 顯示模式、收藏 / 最近、附近半徑
 // etaDisplayMode: "minutes"（約 X 分鐘，預設）| "clock"（HH:MM 到達時間）
 let etaDisplayMode = "minutes";
 try { const _m = localStorage.getItem("bus_eta_display_mode"); if (_m === "clock" || _m === "minutes") etaDisplayMode = _m; } catch (e) {}
 const FAV_STORAGE_KEY = "bus_fav_v1";
 const RECENT_STORAGE_KEY = "bus_recent_v1";
-const PLACES_STORAGE_KEY = "bus_places_v1";
 let homeRadiusM = 400;
 try { const _r = parseInt(localStorage.getItem("bus_home_radius") || "400", 10); if ([100, 200, 400].includes(_r)) homeRadiusM = _r; } catch (e) {}
 let mtrScheduleLoadFailed = false; // 港鐵班次 API 全部失敗（同「真係冇車」分開顯示）
