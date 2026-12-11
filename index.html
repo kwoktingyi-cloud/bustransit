@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚌</text></svg>">
   <title>KMB & CTB 實時轉車與防曬坐位導航</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <style>
     :root {
       --primary: #1565c0;
@@ -231,8 +231,9 @@
     .sun-advice-box { background: linear-gradient(90deg, #fffbeb, #fef3c7); color: #92400e; border-left: 3px solid #f59e0b; }
     .walk-user-box { background: #f3e8ff; color: #6b21a8; border-left: 3px solid #9333ea; }
 
-    /* ★ 徹底隱藏「轉車模式：上車站...」嗰句 */
-    #interchangeInfo { display: none !important; }
+    /* ★ UI 改善：轉車模式說明唔再隱藏（之前 display:none，寫明點樣揀轉車站） */
+    #interchangeInfo { margin-top: 6px; padding: 6px 10px; background: #fff7ed; border-left: 3px solid #f59e0b; border-radius: 6px; font-size: 12px; font-weight: 600; color: #92400e; }
+    #interchangeInfo:empty { display: none; }
     #interchangeControls { margin-top: 4px; }
 
     .stop-list { margin-top: 6px; border-top: 1px solid var(--border); }
@@ -317,7 +318,43 @@
       }
     }
 
-    /* ★ 路線搜尋結果：左邊顏色 Tag + 第一行(路線+種類) + 第二行(總站) */
+    /* ★ UI 改善（2026-12-11）：無障礙急救包 — 觸控目標最少 36px、
+       細字加到最少 12px，唔單靠顏色分辨 */
+    .btn-small { min-height: 36px; padding: 6px 10px; font-size: 12px; }
+    .btn-track { min-height: 36px; min-width: 44px; font-size: 12px; padding: 6px 10px; }
+    .stop-eta-summary { font-size: 12px; }
+    .stop-boarding-info { font-size: 12px; }
+    .eta-row { font-size: 12.5px; }
+    .leg-tab-btn { min-height: 44px; font-size: 13px; }
+    .btn-sheet-toggle { min-height: 36px; font-size: 12px; }
+    .p2p-sort-btn { min-height: 36px; font-size: 12px; }
+    .p2p-map-toggle-btn, .p2p-close-btn { min-height: 36px; font-size: 12px; }
+    .direction-buttons button { min-height: 44px; font-size: 13px; }
+    .vk-key.special { min-height: 36px; }
+    #btnResetTransfer { min-height: 36px; font-size: 12px; }
+    .btn-transfer-big { display: block; width: 100%; min-height: 44px; margin: 8px 0 4px; padding: 10px 12px; font-size: 14px; font-weight: 800; color: #fff; background: #e53935; border: none; border-radius: 10px; cursor: pointer; }
+    .btn-transfer-big:hover { opacity: 0.92; }
+    .btn-eta-toggle { min-height: 36px; padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 999px; background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; }
+    .btn-star { min-width: 36px; min-height: 36px; padding: 4px 8px; font-size: 15px; line-height: 1; background: transparent; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 0 4px; flex-shrink: 0; }
+    .btn-star.is-fav { background: #fef3c7; border-color: #f59e0b; }
+    .btn-retry { min-height: 36px; padding: 6px 12px; font-size: 12px; font-weight: 700; border-radius: 999px; background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; }
+
+    /* ★ UI 改善：主頁 ETA 儀表板（附近 / 收藏 / 屋企 / 公司） */
+    .home-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+    .home-tab { flex: 1; min-height: 40px; padding: 8px 6px; font-size: 13px; font-weight: 800; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; margin: 0; }
+    .home-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .home-radius { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: #475569; }
+    .home-radius button { min-height: 36px; padding: 6px 12px; font-size: 12px; margin: 0; border-radius: 999px; }
+    .home-radius button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .home-section-title { font-size: 12px; font-weight: 800; color: #64748b; margin: 10px 0 4px; }
+    .home-row { display: flex; align-items: center; gap: 8px; padding: 9px 8px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 6px; background: #fff; cursor: pointer; }
+    .home-row-main { flex: 1; min-width: 0; }
+    .home-row-title { font-size: 14px; font-weight: 800; color: #0f172a; }
+    .home-row-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .home-row-eta { font-size: 13px; font-weight: 800; color: #1565c0; text-align: right; flex-shrink: 0; }
+    .home-empty { padding: 14px; text-align: center; font-size: 12.5px; color: #64748b; }
+    .home-place-btn { min-height: 40px; font-size: 13px; }
+
     .route-item {
       display: flex;
       align-items: stretch;
@@ -439,7 +476,7 @@
       border-radius: 6px;
     }
 
-    /* ================= ★ 點對點 1km 直達導航樣式（支援下拉睇地圖 + 電話精簡版） ================= */
+    /* ================= ★ 點對點 800m 直達導航樣式（支援下拉睇地圖 + 電話精簡版） ================= */
     .btn-p2p-entry {
       margin: 0;
       padding: 5px 12px;
@@ -725,8 +762,8 @@
     <button class="ltb-close" id="ltbCloseBtn" title="停止追蹤通知">✕</button>
   </div>
 
-  <div id="bottom-sheet" class="sheet-half">
-    <div id="sheet-header">
+  <div id="bottom-sheet" class="sheet-half" role="dialog" aria-label="巴士路線與實時導航">
+    <div id="sheet-header" role="button" aria-label="展開或收起路線抽屜" aria-expanded="true">
       <div class="sheet-pill"></div>
       <div class="sheet-title-row">
         <div class="sheet-brand">
@@ -734,7 +771,8 @@
           <span class="status-hint" id="sheetStatusHint">向上拉輸入路線</span>
         </div>
         <div class="sheet-quick-btns">
-          <button type="button" class="btn-sheet-toggle" id="btnSheetToggle">全開 ▲</button>
+          <button type="button" class="btn-sheet-toggle" id="btnHomeMapToggle" aria-label="切換地圖同路線列表">🗺️ 地圖</button>
+          <button type="button" class="btn-sheet-toggle" id="btnSheetToggle" aria-expanded="true">全開 ▲</button>
         </div>
       </div>
     </div>
@@ -821,7 +859,7 @@
     <button type="button" id="btnCancelMapPick" style="margin:0;padding:3px 10px;font-size:12px;border-radius:999px;background:#ef4444;color:#fff;border:none;">取消</button>
   </div>
 
-  <!-- ★ 全螢幕點對點 1km 直達導航面板（頂部可向下拉睇地圖） -->
+  <!-- ★ 全螢幕點對點 800m 直達導航面板（頂部可向下拉睇地圖） -->
   <div id="p2p-nav-modal">
     <div class="p2p-top-bar" id="p2pDragHeader">
       <div class="p2p-drag-pill"></div>
@@ -857,7 +895,7 @@
       </div>
 
       <div class="p2p-action-row">
-        <span id="p2pStatusText" style="font-size:11.5px;color:#475569;">預設現時位置出發，搵兩端 1km 內最近上落車站。</span>
+        <span id="p2pStatusText" style="font-size:11.5px;color:#475569;">預設現時位置出發，搵兩端 800m 內最近上落車站。</span>
         <button type="button" id="btnP2PSearchGo" class="p2p-btn-search">🔍 搜尋路線</button>
       </div>
     </div>
@@ -905,6 +943,7 @@
   <script src="js/mtr.js?v=refactor1"></script>
   <script src="js/p2p.js?v=refactor1"></script>
   <script src="js/mtr-ui.js?v=refactor1"></script>
+  <script src="js/home.js?v=ui2"></script>
   <script src="js/app.js?v=refactor1"></script>
 </body>
 </html>

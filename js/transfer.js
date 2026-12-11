@@ -516,7 +516,8 @@ async function selectTransferStop(stopId, seq) {
       });
     }
   } catch (e) {
-    etaBlock.textContent = "載入 ETA 失敗：" + e.message;
+    etaBlock.innerHTML = "";
+    etaBlock.appendChild(makeEtaRetryRow("⚠️ 載入 ETA 失敗：" + e.message, () => selectTransferStop(stopId, actualSeq)));
   }
 
   await loadTransferHeadwayInfo();

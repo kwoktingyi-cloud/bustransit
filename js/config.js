@@ -124,6 +124,17 @@ let gmbPrefetchLock = new Set();
 const STORAGE_KEY = "bus_app_state";
 const EXPIRY_TIME = 3600000;
 
+// ★ UI 改善（2026-12-11）：ETA 顯示模式、收藏 / 最近 / 屋企公司、附近半徑
+// etaDisplayMode: "minutes"（約 X 分鐘，預設）| "clock"（HH:MM 到達時間）
+let etaDisplayMode = "minutes";
+try { const _m = localStorage.getItem("bus_eta_display_mode"); if (_m === "clock" || _m === "minutes") etaDisplayMode = _m; } catch (e) {}
+const FAV_STORAGE_KEY = "bus_fav_v1";
+const RECENT_STORAGE_KEY = "bus_recent_v1";
+const PLACES_STORAGE_KEY = "bus_places_v1";
+let homeRadiusM = 400;
+try { const _r = parseInt(localStorage.getItem("bus_home_radius") || "400", 10); if ([100, 200, 400].includes(_r)) homeRadiusM = _r; } catch (e) {}
+let mtrScheduleLoadFailed = false; // 港鐵班次 API 全部失敗（同「真係冇車」分開顯示）
+
 // 後備小巴路線表（當動態拉取被防火牆或 CORS 攔截時自動頂上，確保永不空白）
 const FALLBACK_GMB_ROUTES = {
   HKI: ["1","1A","2","3","3A","4A","4B","4C","4M","4S","5","5M","8","8X","9","10","10P","10S","11","12","13","14M","16A","16M","16X","18M","20","20M","21A","21M","22","22S","22X","23","23M","24A","24M","25","26","27","27A","28","28M","28S","29","29A","30","31","31X","32","32A","33","33M","35M","36X","37","37A","38","39C","39M","40","40X","43M","44M","45A","45S","47E","47M","47S","48M","49M","50","51","51A","51S","52","54","54M","54S","55","56","56A","56B","58","58A","58M","59","59A","59B","59S","59X","62","62A","63","63A","65","65A","65X","66","66A","68","69","69A","69X"],

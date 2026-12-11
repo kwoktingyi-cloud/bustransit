@@ -7,6 +7,9 @@
    ========================================================================= */
 /* ---------- Part F：港鐵獨立抽屜控制、全彩揀站、實時班次與 24x24px 港鐵 Logo 地圖標記 ---------- */
 
+// ★ UI 改善：港鐵揀站器線路篩選（"" = 全部線）
+var mtrPickerLineFilter = "";
+
 function syncMtrBehindOffset() {
   const mtrSheet = document.getElementById("mtr-sheet");
   if (!mtrSheet || window.innerWidth >= 768) return;
@@ -85,7 +88,7 @@ function updateMtrColorBtnUI() {
   const code = mtrSelectedSta || "TAW";
   const info = MTR_STATIONS[code];
   btn.style.background = getStationLineBackgroundCSS(code);
-  lbl.textContent = `🚇 ${info ? info.tc : code}站`;
+  lbl.textContent = info ? `🚇 ${info.tc}站 · ${info.en}` : `🚇 ${code}站`;
   if (userLat != null && userLon != null && info) {
     const d = Math.round(haversineDistanceMeters(userLat, userLon, info.lat, info.lon));
     distSpan.textContent = `${d >= 1000 ? (d / 1000).toFixed(1) + "km" : d + "m"} ▼`;
@@ -100,13 +103,41 @@ function renderMtrColorStationPicker(filterKw = "") {
   const kw = filterKw.trim().toLowerCase();
   inner.innerHTML = "";
 
+  // ★ UI 改善：線路篩選 chips（撳一條線就淨係睇嗰條線嘅站）
+  const chipsWrap = document.createElement("div");
+  chipsWrap.className = "mtr-line-filter-chips";
+  chipsWrap.setAttribute("role", "group");
+  chipsWrap.setAttribute("aria-label", "按港鐵線路篩選車站");
+  const allChip = document.createElement("button");
+  allChip.type = "button";
+  allChip.className = "mtr-line-filter-chip" + (mtrPickerLineFilter === "" ? " active" : "");
+  allChip.textContent = "全部線";
+  allChip.onclick = () => { mtrPickerLineFilter = ""; renderMtrColorStationPicker(filterKw); };
+  chipsWrap.appendChild(allChip);
+  Object.entries(MTR_LINES).forEach(([lineCode, lineObj]) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "mtr-line-filter-chip" + (mtrPickerLineFilter === lineCode ? " active" : "");
+    chip.style.borderColor = lineObj.color;
+    chip.style.color = mtrPickerLineFilter === lineCode ? "#fff" : lineObj.color;
+    if (mtrPickerLineFilter === lineCode) chip.style.background = lineObj.color;
+    chip.textContent = lineObj.shortName;
+    chip.setAttribute("aria-pressed", String(mtrPickerLineFilter === lineCode));
+    chip.onclick = () => { mtrPickerLineFilter = lineCode; renderMtrColorStationPicker(filterKw); };
+    chipsWrap.appendChild(chip);
+  });
+  inner.appendChild(chipsWrap);
+
   const makeStaBtn = (code, subLabel) => {
     const info = MTR_STATIONS[code];
     const b = document.createElement("button");
     b.type = "button";
     b.className = "mtr-color-sta-item" + (code === mtrSelectedSta ? " selected-sta" : "");
     b.style.background = getStationLineBackgroundCSS(code);
-    b.innerHTML = `<span>${info.tc}</span>${subLabel ? `<span class="mtr-color-sta-sub">${subLabel}</span>` : ""}`;
+    // ★ UI 改善：轉車站加 ⇄ 標記（唔單靠顏色分辨），英文名一齊顯示
+    const interchangeMark = (MTR_STATION_LINES[code] || []).length > 1 ? " ⇄" : "";
+    const enSub = subLabel ? `${info.en} · ${subLabel}` : info.en;
+    b.innerHTML = `<span>${info.tc}${interchangeMark}</span>${`<span class="mtr-color-sta-sub">${enSub}</span>`}`;
     b.onclick = () => {
       mtrDropdownOpen = false;
       document.getElementById("mtrColorDropdownPanel").classList.remove("open");
@@ -115,16 +146,40 @@ function renderMtrColorStationPicker(filterKw = "") {
     return b;
   };
 
-  if (userLat != null && userLon != null && !kw) {
+  // ★ UI 改善：轉車站只顯示一次（之前每條線重複出現一次）
+  const seenSta = new Set();
+  const dedupBtn = (code, subLabel) => {
+    if (seenSta.has(code)) return null;
+    seenSta.add(code);
+    return makeStaBtn(code, subLabel);
+  };
+  if (userLat != null && userLon != null && !kw && !mtrPickerLineFilter) {
     const grid = document.createElement("div");
     grid.className = "mtr-color-sta-grid";
     Object.entries(MTR_STATIONS)
       .map(([code, info]) => ({ code, dist: Math.round(haversineDistanceMeters(userLat, userLon, info.lat, info.lon)) }))
       .sort((a, b) => a.dist - b.dist)
-      .forEach(({ code, dist }) => grid.appendChild(makeStaBtn(code, dist >= 1000 ? `${(dist / 1000).toFixed(1)}km` : `${dist}m`)));
+      .forEach(({ code, dist }) => {
+        const b = dedupBtn(code, dist >= 1000 ? `${(dist / 1000).toFixed(1)}km` : `${dist}m`);
+        if (b) grid.appendChild(b);
+      });
+    inner.appendChild(grid);
+  } else if (userLat != null && userLon != null && !kw && mtrPickerLineFilter) {
+    // 有線路篩選時按距離排嗰條線嘅站
+    const grid = document.createElement("div");
+    grid.className = "mtr-color-sta-grid";
+    (MTR_LINES[mtrPickerLineFilter].stations || [])
+      .map(code => ({ code, dist: Math.round(haversineDistanceMeters(userLat, userLon, MTR_STATIONS[code].lat, MTR_STATIONS[code].lon)) }))
+      .sort((a, b) => a.dist - b.dist)
+      .forEach(({ code, dist }) => {
+        const b = dedupBtn(code, dist >= 1000 ? `${(dist / 1000).toFixed(1)}km` : `${dist}m`);
+        if (b) grid.appendChild(b);
+      });
     inner.appendChild(grid);
   } else {
-    Object.entries(MTR_LINES).forEach(([, lineObj]) => {
+    const linesToShow = mtrPickerLineFilter ? [[mtrPickerLineFilter, MTR_LINES[mtrPickerLineFilter]]] : Object.entries(MTR_LINES);
+    linesToShow.forEach(([, lineObj]) => {
+      if (!lineObj) return;
       const matched = lineObj.stations.filter(code => {
         if (!kw) return true;
         const st = MTR_STATIONS[code];
@@ -137,7 +192,10 @@ function renderMtrColorStationPicker(filterKw = "") {
       inner.appendChild(bar);
       const grid = document.createElement("div");
       grid.className = "mtr-color-sta-grid";
-      matched.forEach(code => grid.appendChild(makeStaBtn(code, "")));
+      matched.forEach(code => {
+        const b = dedupBtn(code, "");
+        if (b) grid.appendChild(b);
+      });
       inner.appendChild(grid);
     });
   }
@@ -215,14 +273,16 @@ async function loadMtrStationSchedule(staCode) {
   const results = await Promise.all(lines.map(async lineCode => {
     try {
       const res = await fetch(`${MTR_SCHEDULE_API}?line=${lineCode}&sta=${staCode}&_=${Date.now()}`);
-      if (!res.ok) return { lineCode, data: null };
+      if (!res.ok) return { lineCode, data: null, _failed: true };
       const json = await res.json();
       const key = `${lineCode}-${staCode}`;
       return { lineCode, data: (json && json.data && json.data[key]) ? json.data[key] : null };
     } catch (e) {
-      return { lineCode, data: null };
+      return { lineCode, data: null, _failed: true };
     }
   }));
+  // ★ UI 改善：全部線都 API 失敗 = 載入失敗（同「真係冇車」分開顯示）
+  mtrScheduleLoadFailed = results.length > 0 && results.every(r => r._failed);
 
   const cards = [];
   const nowMs = Date.now();
@@ -275,7 +335,19 @@ function renderMtrDirectionCards() {
 
   container.innerHTML = "";
   chipsWrap.innerHTML = "";
+  // ★ UI 改善：手機唔再「一次一張卡 + 左右掃」，改做垂直堆疊晒所有方向，
+  // 每張卡可以摺疊；chip 變成錨點（撳落去捲去嗰張卡），唔係淨係切換。
+  if (swipeHint) swipeHint.textContent = mtrCardsData.length > 1 ? "撳上面方向掣跳去嗰張卡 · 撳卡頂可以摺起 / 展開" : "";
   if (swipeHint) swipeHint.style.display = mtrCardsData.length > 1 ? "" : "none";
+
+  // ★ UI 改善：API 全部失敗（同「真係冇車」分開）— 顯示重試掣
+  if (!mtrCardsData.length && mtrScheduleLoadFailed) {
+    const retryWrap = document.createElement("div");
+    retryWrap.style.cssText = "padding:16px;text-align:center;";
+    retryWrap.appendChild(makeEtaRetryRow("⚠️ 載入港鐵班次失敗，請檢查網絡", () => loadMtrStationSchedule(mtrSelectedSta)));
+    container.appendChild(retryWrap);
+    return;
+  }
 
   mtrCardsData.forEach((card, idx) => {
     const chip = document.createElement("button");
@@ -283,26 +355,43 @@ function renderMtrDirectionCards() {
     chip.className = "mtr-dir-chip" + (idx === mtrActiveCardIdx ? " active" : "");
     if (idx === mtrActiveCardIdx) chip.style.backgroundColor = card.color;
     chip.textContent = `${card.lineName} · 往${card.headerDestText}`;
-    chip.onclick = () => { mtrActiveCardIdx = idx; renderMtrDirectionCards(); };
+    chip.setAttribute("aria-label", `跳去 ${card.lineName} 往 ${card.headerDestText} 班次`);
+    chip.onclick = () => {
+      mtrActiveCardIdx = idx;
+      renderMtrDirectionCards();
+      const el = document.getElementById(`mtr-card-${idx}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     chipsWrap.appendChild(chip);
 
     const cardEl = document.createElement("div");
-    cardEl.className = "mtr-dir-card" + (idx !== mtrActiveCardIdx ? " mobile-hidden" : "");
+    cardEl.className = "mtr-dir-card";
+    cardEl.id = `mtr-card-${idx}`;
+    // ★ UI 改善：車費提示 — 已追蹤目的地就顯示車費，否則話明撳「追蹤」揀目的地先睇到
+    const fareHint = (mtrActiveTracking && mtrActiveTracking.originSta === mtrSelectedSta)
+      ? `💰 八達通 $${Number(mtrActiveTracking.fare.toFixed(1))} · 往 ${getMtrStationName(mtrActiveTracking.destSta)}`
+      : "💰 車費：撳班次旁邊「追蹤」揀目的地即睇";
     cardEl.innerHTML = `
-      <div class="mtr-card-header" style="background:${card.color};">
+      <button type="button" class="mtr-card-header-btn" style="background:${card.color};" aria-expanded="true" aria-label="${card.lineName} 往 ${card.headerDestText}，撳嚟摺起或展開">
         <div class="mtr-card-line-row">
           <span class="mtr-line-pill">${card.lineName}</span>
           <span>${getMtrStationName(mtrSelectedSta)}站</span>
         </div>
         <div class="mtr-card-big-dest">往 ${card.headerDestText}</div>
-      </div>
+        <div class="mtr-card-fare-hint">${fareHint}</div>
+      </button>
     `;
 
     const listEl = document.createElement("div");
     listEl.className = "mtr-train-list";
 
     if (!card.trains.length) {
-      listEl.innerHTML = `<div style="padding:14px 6px;color:#64748b;font-size:13px;">暫無實時班次資料</div>`;
+      // ★ UI 改善：API 失敗有重試掣；真係冇車就淨係顯示文字
+      if (mtrScheduleLoadFailed) {
+        listEl.appendChild(makeEtaRetryRow("⚠️ 載入班次失敗", () => loadMtrStationSchedule(mtrSelectedSta)));
+      } else {
+        listEl.innerHTML = `<div style="padding:14px 6px;color:#64748b;font-size:13px;">暫無實時班次資料</div>`;
+      }
     } else {
       card.trains.forEach((t, tIdx) => {
         const row = document.createElement("div");
@@ -359,6 +448,15 @@ function renderMtrDirectionCards() {
     }
 
     cardEl.appendChild(listEl);
+    // 撳卡頂摺起 / 展開班次列表
+    const headerBtn = cardEl.querySelector(".mtr-card-header-btn");
+    if (headerBtn) {
+      headerBtn.onclick = () => {
+        const collapsed = listEl.style.display === "none";
+        listEl.style.display = collapsed ? "" : "none";
+        headerBtn.setAttribute("aria-expanded", String(collapsed));
+      };
+    }
     container.appendChild(cardEl);
   });
 }
@@ -405,7 +503,20 @@ function renderMtrDestModalList(keyword = "") {
       b.type = "button";
       b.className = "mtr-dest-sta-btn";
       b.style.background = getStationLineBackgroundCSS(staCode);
-      b.textContent = getMtrStationName(staCode);
+      // ★ UI 改善：目的地未撳已經見到車費 + 車程 + 站數（用現有車費引擎同路網計算）
+      let fareSub = "";
+      try {
+        const fare = getMtrAdultFare(orig, staCode, boardLine);
+        const plan = computeGeneralMtrShortestRoute(orig, staCode);
+        const stops = plan ? plan.legs.reduce((a, l) => a + (l.stopsCount || 0), 0) : 0;
+        const mins = plan ? plan.totalRideMin : 0;
+        fareSub = fare > 0 ? `$${Number(fare.toFixed(1))} · 約${mins}分 · ${stops}站` : "";
+      } catch (e) {}
+      const enName = MTR_STATIONS[staCode] ? MTR_STATIONS[staCode].en : "";
+      b.innerHTML = `<span style="display:block;">${getMtrStationName(staCode)}</span>` +
+        (enName ? `<span class="mtr-dest-en-sub">${enName}</span>` : "") +
+        (fareSub ? `<span class="mtr-dest-fare-sub">${fareSub}</span>` : "");
+      b.setAttribute("aria-label", `${getMtrStationName(staCode)}${fareSub ? "，" + fareSub : ""}`);
       b.onclick = () => startMtrTripTrackingToDest(staCode);
       grid.appendChild(b);
     });
@@ -487,11 +598,8 @@ async function updateMtrTrackingBannerAndNotification(requestPerm = false) {
   if (trk.routePlan && trk.routePlan.oppositeDirWarn) {
     transferShort = "⚠️ 反方向列車";
   } else if (trk.routePlan && trk.routePlan.transfers && trk.routePlan.transfers.length > 0) {
-    transferShort = trk.routePlan.transfers.map(tf => {
-      const atName = getMtrStationName(tf.atSta);
-      const toLineName = (MTR_LINES[tf.toLine] && MTR_LINES[tf.toLine].shortName) || tf.toLine;
-      return tf.isWalk ? `${atName}行去${getMtrStationName(tf.toSta)}` : `${atName}轉${toLineName}`;
-    }).join(" ➔ ");
+    // ★ UI 改善：轉線嗰陣顯示步行分鐘（同台 3 分鐘 / 一般 5 分鐘 / 行路轉線 6 分鐘）
+    transferShort = trk.routePlan.transfers.map(tf => describeMtrTransfer(tf)).join(" ➔ ");
   }
 
   const fareText = `$${Number(trk.fare.toFixed(1))}`;

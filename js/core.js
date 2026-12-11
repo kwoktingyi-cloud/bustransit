@@ -653,6 +653,21 @@ function renderStopList() {
   if (ctrlDiv) ctrlDiv.innerHTML = "";
   if (tSec) tSec.style.display = "none";
 
+  // ★ UI 改善：轉車模式說明唔再隱藏，寫明而家係咩狀態、點樣揀轉車站
+  const icInfoEl = document.getElementById("interchangeInfo");
+  if (icInfoEl) {
+    if (mode === "interchange_pick" && originStopId) {
+      const _o = routeStops.find(s => s.stop_id === originStopId);
+      icInfoEl.textContent = `🔄 轉車模式：已揀上車站「${_o ? _o.name_tc : originStopId}」，撳下面任何一個之後嘅車站旁邊嘅「轉車」掣，揀轉車站。`;
+    } else if (mode === "interchange_pair" && originStopId && transferStopId) {
+      const _o = routeStops.find(s => s.stop_id === originStopId);
+      const _t = routeStops.find(s => s.stop_id === transferStopId);
+      icInfoEl.textContent = `🔄 轉車模式：上車站「${_o ? _o.name_tc : ""}」→ 轉車站「${_t ? _t.name_tc : ""}」`;
+    } else {
+      icInfoEl.textContent = "";
+    }
+  }
+
   let originIndex = -1;
 
   if (mode === "interchange_pick" && originStopId) {
@@ -701,6 +716,21 @@ function renderStopList() {
     titleSpan.textContent = `${s.seq}. ${s.name_tc}`;
     left.appendChild(titleSpan);
 
+    // ★ UI 改善：每站加收藏星號（路線＋車站一齊收藏）
+    if (currentRoute && typeof toggleBusFav === "function") {
+      const starBtn = document.createElement("button");
+      starBtn.type = "button";
+      starBtn.className = "btn-star" + (isBusFav(currentRoute, s.stop_id) ? " is-fav" : "");
+      starBtn.textContent = isBusFav(currentRoute, s.stop_id) ? "★" : "☆";
+      starBtn.setAttribute("aria-label", `收藏 ${currentRoute.route} 號 ${s.name_tc} 站`);
+      starBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        toggleBusFav(currentRoute, s.stop_id, s.name_tc);
+        renderStopList();
+      };
+      left.appendChild(starBtn);
+    }
+
     if (mode === "interchange_pick" && originIndex >= 0 && index > originIndex) {
       const interBtn = document.createElement("button");
       interBtn.className = "btn-small";
@@ -728,6 +758,27 @@ function renderStopList() {
     etaBlock.className = "eta-block";
     div.appendChild(header);
     div.appendChild(etaBlock);
+
+    // ★ UI 改善：已揀車站下面加一個大掣「喺呢個站轉車」，唔使再搵 11px 細掣
+    const isSelectedStop = currentStopId === s.stop_id && (originSeq == null || parseInt(s.seq, 10) === parseInt(originSeq, 10));
+    if (isSelectedStop && currentRoute && (mode === "normal" || mode === "interchange_pick")) {
+      const bigBtn = document.createElement("button");
+      bigBtn.type = "button";
+      bigBtn.className = "btn-transfer-big";
+      bigBtn.textContent = "🔄 喺呢個站轉車";
+      bigBtn.setAttribute("aria-label", `喺 ${s.name_tc} 轉車`);
+      bigBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (mode === "normal") {
+          onInterchangeButtonClick(s.stop_id, s.seq);
+        } else {
+          showToast("🔄 撳下面任何一個之後嘅車站旁邊嘅「轉車」掣，揀轉車站");
+          const panel = document.getElementById("primary-panel");
+          if (panel) panel.scrollTop += 220;
+        }
+      };
+      div.appendChild(bigBtn);
+    }
 
     div.onclick = () => {
       if (mode === "interchange_pair") return;
@@ -859,6 +910,7 @@ async function selectStop(stopId, seq) {
   if (selectedStopEtaTimer) { clearInterval(selectedStopEtaTimer); selectedStopEtaTimer = null; }
 
   async function loadEta() {
+    let _etaFailed = false;
     try {
       let combinedEtaList = [];
       const isCrossHarbour = !isGmbCompany(company) && (/^(N)?[1369]\d{2}[A-Z]?$/i.test(routeName) || ["S1", "R8"].includes(routeName));
@@ -870,7 +922,7 @@ async function selectStop(stopId, seq) {
           mainList = mainList.filter(item => item.dir === currentDirectionCode);
         }
         mainList.forEach(item => { item._company = company; combinedEtaList.push(item); });
-      } catch (e) {}
+      } catch (e) { _etaFailed = true; }
 
       if (isCrossHarbour && destKey) {
         const oppCompany = company === "KMB" ? "CTB" : "KMB";
@@ -915,7 +967,12 @@ async function selectStop(stopId, seq) {
 
       etaBlock.innerHTML = "";
       if (!combinedEtaList.length) {
-        etaBlock.textContent = "暫時冇班次資料";
+        // ★ UI 改善：分開「API 載入失敗」（有重試掣）同「真係冇班次」（冇重試掣）
+        if (_etaFailed) {
+          etaBlock.appendChild(makeEtaRetryRow("⚠️ 載入 ETA 失敗，請檢查網絡", () => loadEta()));
+        } else {
+          etaBlock.textContent = "暫時冇班次資料";
+        }
       } else {
         combinedEtaList.forEach(item => {
           const { text, minutes, isScheduled, status, etaTime } = formatDetailLine(item);
@@ -947,7 +1004,8 @@ async function selectStop(stopId, seq) {
         });
       }
     } catch (e) {
-      etaBlock.textContent = "載入 ETA 失敗";
+      etaBlock.innerHTML = "";
+      etaBlock.appendChild(makeEtaRetryRow("⚠️ 載入 ETA 失敗，請檢查網絡", () => loadEta()));
     }
   }
 
@@ -1159,6 +1217,7 @@ async function loadEtaDetailForStop(stopId, seq) {
     if (cleanName.length >= 2) destKey = cleanName.substring(0, 2);
   }
 
+  let _etaDetailFailed = false;
   try {
     let combinedEtaList = [];
     const company = currentRoute.company || "KMB";
@@ -1173,7 +1232,7 @@ async function loadEtaDetailForStop(stopId, seq) {
         mainList = mainList.filter(item => item.dir === currentDirectionCode);
       }
       mainList.forEach(item => { item._company = company; combinedEtaList.push(item); });
-    } catch (e) {}
+    } catch (e) { _etaDetailFailed = true; }
 
     if (isCrossHarbour && destKey) {
       const oppCompany = company === "KMB" ? "CTB" : "KMB";
@@ -1218,7 +1277,12 @@ async function loadEtaDetailForStop(stopId, seq) {
 
     etaBlock.innerHTML = "";
     if (!combinedEtaList.length) {
-      etaBlock.textContent = "暫時冇班次資料";
+      // ★ UI 改善：API 失敗（_etaDetailFailed）有重試掣；真係冇班次就淨係顯示文字
+      if (typeof _etaDetailFailed !== "undefined" && _etaDetailFailed) {
+        etaBlock.appendChild(makeEtaRetryRow("⚠️ 載入 ETA 失敗，請檢查網絡", () => loadEtaDetailForStop(stopId, seq)));
+      } else {
+        etaBlock.textContent = "暫時冇班次資料";
+      }
     } else {
       combinedEtaList.forEach(item => {
         const { text, minutes, isScheduled, status, etaTime } = formatDetailLine(item);
@@ -1253,7 +1317,8 @@ async function loadEtaDetailForStop(stopId, seq) {
       });
     }
   } catch (e) {
-    etaBlock.textContent = "載入 ETA 失敗：" + e.message;
+    etaBlock.innerHTML = "";
+    etaBlock.appendChild(makeEtaRetryRow("⚠️ 載入 ETA 失敗：" + e.message, () => loadEtaDetailForStop(stopId, seq)));
   }
 }
 
