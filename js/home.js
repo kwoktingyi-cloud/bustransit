@@ -165,6 +165,36 @@ function refreshHomeDashboardIfShown() {
   if (container && container.dataset.homeDashboard === "1") renderHomeDashboard();
 }
 
+/* ---------- Bug 2：主頁列表按有冇班次排序，冇班次灰色放最底 ---------- */
+/* 狀態：has = 有實時班次｜mtr = 港鐵收藏（站本身成日有車，當有班次計）｜
+   unknown = 載入緊／載入失敗／小巴未有 ETA 資料（唔灰，保持原位附近）｜
+   none = API 成功返轉但真係冇班次（灰色、放最底） */
+function homeEtaGroup(row) {
+  const s = row.dataset.etaStatus || "unknown";
+  if (s === "has" || s === "mtr") return 0;
+  return s === "none" ? 2 : 1;
+}
+function sortHomeRows(listEl) {
+  if (!listEl) return;
+  const rows = Array.from(listEl.children).filter(el => el.classList && el.classList.contains("home-row"));
+  rows.sort((a, b) => {
+    const ga = homeEtaGroup(a), gb = homeEtaGroup(b);
+    if (ga !== gb) return ga - gb;
+    const ma = parseFloat(a.dataset.etaMinutes || "Infinity");
+    const mb = parseFloat(b.dataset.etaMinutes || "Infinity");
+    if (ma !== mb) return ma - mb;
+    return (parseInt(a.dataset.homeOrder || "0", 10) - parseInt(b.dataset.homeOrder || "0", 10));
+  });
+  rows.forEach(r => listEl.appendChild(r));
+}
+function setHomeRowEta(row, status, minutes, label) {
+  row.dataset.etaStatus = status;
+  row.dataset.etaMinutes = (minutes == null || !isFinite(minutes)) ? "Infinity" : String(minutes);
+  row.classList.toggle("home-row-no-eta", status === "none");
+  const etaEl = row.querySelector(".home-row-eta");
+  if (etaEl && label != null) etaEl.textContent = label;
+}
+
 /* 主頁檢視切換：附近 / 巴士／小巴 / 港鐵
    - 附近：主頁儀表板（入面再分 附近 / 收藏兩個分頁）
    - 巴士／小巴：原有路線搜尋（虛擬鍵盤＋路線列表）
@@ -418,8 +448,9 @@ async function loadNearbyRoutes(listEl, myToken) {
       return;
     }
     listEl.innerHTML = "";
-    // 先出路線，ETA 逐個補上（最多頭 8 條）
-    cands.forEach(c => {
+    // 先出路線（原次序：最近上車站行先），ETA 逐個補上之後即刻重新排序：
+    // 有班次行先（按最快一班排），冇班次灰色放最底，載入緊／失敗留喺中間唔灰。
+    cands.forEach((c, idx) => {
       const row = homeRowEl(
         `${c.routeCode} · ${c.coLabel}`,
         `往 ${c.destText} ｜ ${c.boardStopName}（${c.dist}m，步行約 ${c.walkMin} 分鐘）`,
@@ -433,27 +464,51 @@ async function loadNearbyRoutes(listEl, myToken) {
         }
       );
       row.dataset.nearbyKey = c.key;
+      row.dataset.homeOrder = String(idx);
+      row.dataset.etaStatus = "unknown";
+      row.dataset.etaMinutes = "Infinity";
       listEl.appendChild(row);
     });
-    await Promise.all(cands.slice(0, 8).map(async c => {
+    await Promise.all(cands.map(async c => {
       if (myToken !== homeRenderToken) return;
-      let etaText = "—";
+      let status = "unknown", minutes = null, etaText = "—";
       try {
-        if (c.coMain !== "gmb") {
+        if (c.coMain === "gmb") {
+          // 小巴用 P2P 同款直接 ETA（gtfsId + 站 id）；冇 gtfsId 就當未知，唔灰
+          if (!c.gtfsId) { etaText = "—"; }
+          else {
+            const j = await fetchGmbApi(`${GMB_BASE}/eta/route-stop/${c.gtfsId}/${c.boardStopId}`, false);
+            const groups = j && j.data ? (Array.isArray(j.data) ? j.data : [j.data]) : [];
+            const times = [];
+            groups.forEach(g => (g.eta || []).forEach(it => { if (it.timestamp) times.push(new Date(it.timestamp)); }));
+            const valid = times.filter(d => !isNaN(d.getTime()) && d.getTime() >= Date.now() - 30000).sort((a, b) => a - b);
+            if (valid.length) {
+              const first = valid[0];
+              minutes = Math.max(0, Math.round((first - Date.now()) / 60000));
+              etaText = minutesAndLabel(first.toISOString()).label;
+              status = "has";
+            } else { etaText = "暫無班次"; status = "none"; }
+          }
+        } else {
           const company = c.coMain === "kmb" ? "KMB" : "CTB";
           const data = await BusAPI.getEta(company, c.boardStopId, c.routeCode, c.serviceType);
           const list = (data.data || []).filter(it => it.eta && !String(it.rmk_tc || "").includes("時段"));
           if (list.length) {
             const first = list.map(it => new Date(it.eta)).sort((a, b) => a - b)[0];
+            minutes = Math.max(0, Math.round((first - Date.now()) / 60000));
             etaText = minutesAndLabel(first.toISOString()).label;
+            status = "has";
           } else {
             etaText = "暫無班次";
+            status = "none";
           }
         }
-      } catch (e) { etaText = "載入失敗"; }
+      } catch (e) { etaText = "載入失敗"; status = "unknown"; }
       if (myToken !== homeRenderToken) return;
-      const row = listEl.querySelector(`[data-nearby-key="${c.key}"] .home-row-eta`);
-      if (row) row.textContent = etaText;
+      const row = listEl.querySelector(`[data-nearby-key="${c.key}"]`);
+      if (!row) return;
+      setHomeRowEta(row, status, minutes, etaText);
+      sortHomeRows(listEl);
     }));
   } catch (e) {
     if (myToken === homeRenderToken) listEl.innerHTML = `<div class="home-empty">載入附近路線失敗：${e.message}</div>`;
@@ -501,7 +556,7 @@ function renderHomeSaved(body, myToken) {
   if (!favs.bus.length && !favs.mtr.length) {
     listEl.innerHTML = `<div class="home-empty">未有收藏。喺路線列表撳 ☆，或者喺車站旁邊撳 ☆，就可以收藏嗰條路線＋車站。</div>`;
   }
-  favs.bus.forEach(f => {
+  favs.bus.forEach((f, busIdx) => {
     const row = homeRowEl(
       `${f.route} · ${f.company === "KMB" ? "九巴" : f.company === "CTB" ? "城巴" : "專線小巴"}`,
       f.stop_id ? `${f.stop_name || f.stop_id} ｜ 往 ${f.dest_tc || ""}` : `往 ${f.dest_tc || ""}（全線）`,
@@ -513,36 +568,62 @@ function renderHomeSaved(body, myToken) {
       },
       { isFav: true, label: "取消收藏", onToggle: () => toggleBusFav({ route: f.route, company: f.company, service_type: f.service_type, orig_tc: f.orig_tc, dest_tc: f.dest_tc }, f.stop_id, f.stop_name) }
     );
+    row.dataset.homeOrder = String(busIdx);
+    row.dataset.etaStatus = "unknown";
+    row.dataset.etaMinutes = "Infinity";
     listEl.appendChild(row);
-    // 收藏即時 ETA
+    // 收藏即時 ETA（有班次行先、冇班次灰色放最底；小巴都試下拉 ETA，拉唔到就留未知唔灰）
     (async () => {
-      let etaText = "—";
+      let status = "unknown", minutes = null, etaText = "—";
       try {
-        if (f.stop_id && f.company !== "GMB" && !String(f.company).startsWith("GMB")) {
+        if (f.stop_id && !String(f.company).startsWith("GMB") && f.company !== "GMB") {
           const data = await BusAPI.getEta(f.company, f.stop_id, f.route, f.service_type || "1");
           const list = (data.data || []).filter(it => it.eta && !String(it.rmk_tc || "").includes("時段"));
           if (list.length) {
             const times = list.map(it => new Date(it.eta)).sort((a, b) => a - b).slice(0, 2);
+            minutes = Math.max(0, Math.round((times[0] - Date.now()) / 60000));
             etaText = times.map(d => minutesAndLabel(d.toISOString()).label).join(" / ");
-          } else etaText = "暫無班次";
+            status = "has";
+          } else { etaText = "暫無班次"; status = "none"; }
+        } else if (f.stop_id && String(f.company).startsWith("GMB")) {
+          const matched = (uniqueRoutes || []).find(x => x.route.toUpperCase() === f.route && x.company === f.company);
+          if (matched) {
+            await ensureGmbRouteMeta(matched);
+            if (matched.gmbRouteId) {
+              const data = await BusAPI.getEta(f.company, f.stop_id, f.route, f.service_type || "1");
+              const list = (data.data || []).filter(it => it.eta);
+              if (list.length) {
+                const times = list.map(it => new Date(it.eta)).sort((a, b) => a - b).slice(0, 2);
+                minutes = Math.max(0, Math.round((times[0] - Date.now()) / 60000));
+                etaText = times.map(d => minutesAndLabel(d.toISOString()).label).join(" / ");
+                status = "has";
+              } else { etaText = "暫無班次"; status = "none"; }
+            }
+          }
         }
-      } catch (e) { etaText = "載入失敗"; }
+      } catch (e) { etaText = "載入失敗"; status = "unknown"; }
       if (myToken !== homeRenderToken) return;
-      const etaEl = row.querySelector(".home-row-eta");
-      if (etaEl) etaEl.textContent = etaText;
+      setHomeRowEta(row, status, minutes, etaText);
+      sortHomeRows(listEl);
     })();
   });
-  favs.mtr.forEach(f => {
+  favs.mtr.forEach((f, mtrIdx) => {
     const info = MTR_STATIONS[f.code];
     if (!info) return;
-    listEl.appendChild(homeRowEl(
+    const row = homeRowEl(
       `🚇 ${info.tc}站`,
       `${info.en} ｜ ${(MTR_STATION_LINES[f.code] || []).map(l => MTR_LINES[l].shortName).join(" / ")}`,
       null,
       () => { setMtrSheetState("half"); selectMtrStation(f.code, true); },
       { isFav: true, label: "取消收藏港鐵站", onToggle: () => toggleMtrFav(f.code) }
-    ));
+    );
+    // 港鐵站本身成日有車：當有班次計（唔灰），排喺有班次嘅巴士之後、未知／冇班次之前
+    row.dataset.homeOrder = String(favs.bus.length + mtrIdx);
+    row.dataset.etaStatus = "mtr";
+    row.dataset.etaMinutes = "Infinity";
+    listEl.appendChild(row);
   });
+  sortHomeRows(listEl);
 
   const recentsTitle = document.createElement("div");
   recentsTitle.className = "home-section-title";

@@ -10,6 +10,24 @@
 // ★ UI 改善：港鐵揀站器線路篩選（"" = 全部線）
 var mtrPickerLineFilter = "";
 
+// ★ Bug 1 修正（2026-12-11）：撳站要即刻見到班次
+// mtrScheduleLoadToken：防舊載入覆蓋新選擇（自動揀最近站嗰次拉得慢過用戶手撳嗰次）
+// mtrScrollToCardsAfterRender：揀站嗰次載入完成後自動捲去班次卡（唔係每 20 秒輪詢都捲）
+// mtrSuppressSheetScheduleLoad：揀站嗰陣由 selectMtrStation 主導載入，setMtrSheetState 唔好重複拉多次
+var mtrScheduleLoadToken = 0;
+var mtrScrollToCardsAfterRender = false;
+var mtrSuppressSheetScheduleLoad = false;
+
+function scrollMtrCardsIntoViewIfRequested() {
+  if (!mtrScrollToCardsAfterRender) return;
+  mtrScrollToCardsAfterRender = false;
+  const body = document.getElementById("mtr-sheet-body");
+  const cont = document.getElementById("mtrCardsContainer");
+  if (!body || !cont) return;
+  try { cont.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  catch (e) { try { body.scrollTop = cont.offsetTop; } catch (e2) {} }
+}
+
 function syncMtrBehindOffset() {
   const mtrSheet = document.getElementById("mtr-sheet");
   if (!mtrSheet || window.innerWidth >= 768) return;
@@ -59,6 +77,9 @@ function setMtrSheetState(state) {
         selectMtrStation("TAW", false);
         requestSmartGeolocation(pos => selectMtrStation(findNearestMtrStaCode(pos.coords.latitude, pos.coords.longitude), true));
       }
+    } else if (mtrSuppressSheetScheduleLoad) {
+      // ★ Bug 1 修正：揀站嗰陣由 selectMtrStation 主導載入，呢度唔重複拉多次
+      mtrSuppressSheetScheduleLoad = false;
     } else {
       loadMtrStationSchedule(mtrSelectedSta);
       plotMtrStationAndWalkOnMap(mtrSelectedSta, false);
@@ -203,13 +224,30 @@ function renderMtrColorStationPicker(filterKw = "") {
 
 async function selectMtrStation(staCode, focusMap = true) {
   if (!MTR_STATIONS[staCode]) return;
+  // ★ Bug 1 修正：一撳站就要即刻見到班次，唔使再撳多幾下
+  // 收起揀站下拉、收起手機鍵盤（鍵盤開住會遮住班次卡），港鐵抽屜唔可以留喺後面，
+  // 載入完成後自動捲去班次卡（經 mtrScrollToCardsAfterRender）。
+  mtrDropdownOpen = false;
+  const _panel = document.getElementById("mtrColorDropdownPanel");
+  if (_panel) _panel.classList.remove("open");
+  const _filter = document.getElementById("mtrStaFilterInput");
+  if (_filter && document.activeElement === _filter) { try { _filter.blur(); } catch (e) {} }
   mtrSelectedSta = staCode;
   mtrActiveCardIdx = 0;
   updateMtrColorBtnUI();
   const hint = document.getElementById("mtrSheetHint");
   if (hint) hint.textContent = `${getMtrStationName(staCode)}站 · 實時班次`;
+  if (mtrSheetState === "behind" || mtrSheetState === "peek") {
+    // 用 setMtrSheetState 拉起抽屜，但佢本身會再拉一次班次（重複），用旗標壓住，
+    // 等下面呢次載入做主導（連埋防舊載入覆蓋嘅 token）。
+    mtrSuppressSheetScheduleLoad = true;
+    setMtrSheetState("half");
+  }
+  mtrScrollToCardsAfterRender = true;
   await loadMtrStationSchedule(staCode);
   if (mtrSheetState !== "behind") plotMtrStationAndWalkOnMap(staCode, focusMap);
+  // 載入提早返轉（例如嗰個站冇綫）嗰陣 render 未必行過捲動，呢度補返一次
+  scrollMtrCardsIntoViewIfRequested();
 }
 
 function clearMtrMapGraphics() {
@@ -268,6 +306,8 @@ async function loadMtrStationSchedule(staCode) {
   const container = document.getElementById("mtrCardsContainer");
   const lines = MTR_STATION_LINES[staCode] || [];
   if (!container || !lines.length) return;
+  // ★ Bug 1 修正：防舊載入覆蓋新選擇（例如自動揀最近站嗰次拉得慢過用戶手撳嗰次）
+  const myToken = ++mtrScheduleLoadToken;
   if (!mtrCardsData.length) container.innerHTML = `<div style="padding:18px;text-align:center;color:#64748b;font-weight:700;">⏳ 正在載入港鐵實時到站時間...</div>`;
 
   const results = await Promise.all(lines.map(async lineCode => {
@@ -281,6 +321,8 @@ async function loadMtrStationSchedule(staCode) {
       return { lineCode, data: null, _failed: true };
     }
   }));
+  // ★ Bug 1 修正：已有更新嘅選擇開始咗載入，呢次舊結果作廢，唔好覆蓋新選擇嘅班次
+  if (myToken !== mtrScheduleLoadToken) return;
   // ★ UI 改善：全部線都 API 失敗 = 載入失敗（同「真係冇車」分開顯示）
   mtrScheduleLoadFailed = results.length > 0 && results.every(r => r._failed);
 
@@ -346,6 +388,8 @@ function renderMtrDirectionCards() {
     retryWrap.style.cssText = "padding:16px;text-align:center;";
     retryWrap.appendChild(makeEtaRetryRow("⚠️ 載入港鐵班次失敗，請檢查網絡", () => loadMtrStationSchedule(mtrSelectedSta)));
     container.appendChild(retryWrap);
+    // ★ Bug 1 修正：就算載入失敗都要捲去班次區，等用戶即刻見到重試掣
+    scrollMtrCardsIntoViewIfRequested();
     return;
   }
 
@@ -459,6 +503,8 @@ function renderMtrDirectionCards() {
     }
     container.appendChild(cardEl);
   });
+  // ★ Bug 1 修正：揀站嗰次先捲去班次卡（每 20 秒輪詢唔捲，免得搶走用戶捲動位置）
+  scrollMtrCardsIntoViewIfRequested();
 }
 
 function openMtrDestinationModal(trainInfo) {
