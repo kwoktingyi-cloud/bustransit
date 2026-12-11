@@ -882,6 +882,29 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="script_bus.js?v=clean72"></script>
+  <!-- ★ 重構（refactor/split-and-eta-fix）：原 script_bus.js（8,085 行）已按原檔
+       section 拆成 js/ 下面 17 個 classic <script> 檔案，共用全域變數，唔用
+       ES modules。載入順序唔可以亂調：後面檔案嘅 monkey-patch（例如
+       js/fare.js 掛鈎 renderStopList、js/mtr-ui.js 包裝 setBottomSheetState）
+       同即時執行嘅 IIFE（js/p2p.js 注入介面、js/app.js 綁定事件）都依賴
+       前面檔案已經載入；啟動呼叫 init() 等全部喺最後嘅 js/app.js 先執行。
+       版本號統一用 ?v=refactor1，改 code 嗰陣一齊改呢個號就得。 -->
+  <script src="js/config.js?v=refactor1"></script>
+  <script src="js/api.js?v=refactor1"></script>
+  <script src="js/state.js?v=refactor1"></script>
+  <script src="js/map.js?v=refactor1"></script>
+  <script src="js/sun.js?v=refactor1"></script>
+  <script src="js/utils.js?v=refactor1"></script>
+  <script src="js/notify.js?v=refactor1"></script>
+  <script src="js/core.js?v=refactor1"></script>
+  <script src="js/eta.js?v=refactor1"></script>
+  <script src="js/transfer.js?v=refactor1"></script>
+  <script src="js/sheet.js?v=refactor1"></script>
+  <script src="js/routelist.js?v=refactor1"></script>
+  <script src="js/fare.js?v=refactor1"></script>
+  <script src="js/mtr.js?v=refactor1"></script>
+  <script src="js/p2p.js?v=refactor1"></script>
+  <script src="js/mtr-ui.js?v=refactor1"></script>
+  <script src="js/app.js?v=refactor1"></script>
 </body>
 </html>
