@@ -132,7 +132,7 @@ try { const _m = localStorage.getItem("bus_eta_display_mode"); if (_m === "clock
 const FAV_STORAGE_KEY = "bus_fav_v1";
 const RECENT_STORAGE_KEY = "bus_recent_v1";
 let homeRadiusM = 400;
-try { const _r = parseInt(localStorage.getItem("bus_home_radius") || "400", 10); if ([100, 200, 400].includes(_r)) homeRadiusM = _r; } catch (e) {}
+try { const _r = parseInt(localStorage.getItem("bus_home_radius") || "400", 10); if ([200, 400, 600, 800].includes(_r)) homeRadiusM = _r; } catch (e) {}
 let mtrScheduleLoadFailed = false; // 港鐵班次 API 全部失敗（同「真係冇車」分開顯示）
 
 // 後備小巴路線表（當動態拉取被防火牆或 CORS 攔截時自動頂上，確保永不空白）

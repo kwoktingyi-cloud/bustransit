@@ -69,14 +69,11 @@ async function ensureP2PFullRouteStopDatabase() {
     }
   } catch (e) {}
 
-  const urls = [
-    "https://data.hkbus.app/routeFareList.min.json",
-    "https://cdn.jsdelivr.net/gh/hkbus/hk-bus-crawling@gh-pages/routeFareList.min.json"
-  ];
-  for (const url of urls) {
+  const url = "https://data.hkbus.app/routeFareList.min.json";
+  {
     try {
       const res = await fetch(url);
-      if (!res.ok) continue;
+      if (!res.ok) throw new Error("HTTP " + res.status);
       const json = await res.json();
       if (json && json.routeList && json.stopList) {
         const dbObj = { ts: Date.now(), routeList: json.routeList, stopList: json.stopList };

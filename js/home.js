@@ -348,11 +348,80 @@ function renderHomeDashboard() {
   else renderHomeSaved(body, myToken);
 }
 
+/* ---------- 📍 附近路線（全掃描：港鐵＋九巴＋城巴＋專線小巴） ---------- */
+var homeNearbyFilterText = "";
+var homeNearbyGroups = [];
+
+function nearbyNormText(v) {
+  return String(v || "").toLowerCase().replace(/\s+/g, "");
+}
+function nearbyBoundCode(raw) {
+  const b = String(raw == null ? "" : raw).toUpperCase();
+  if (b === "O" || b === "1") return "O";
+  if (b === "I" || b === "2") return "I";
+  if (b === "IO" || b === "OI") return "IO";
+  return b;
+}
+function nearbyEtaLabel(date) {
+  const mins = Math.round((date.getTime() - Date.now()) / 60000);
+  return mins <= 0 ? "即將" : `${mins}分`;
+}
+async function nearbyFetchJson(url, timeoutMs) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs || 6500) : null;
+  try {
+    const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return await res.json();
+  } finally {
+    if (tid) clearTimeout(tid);
+  }
+}
+async function nearbyPool(items, limit, worker) {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await worker(item);
+    }
+  });
+  await Promise.all(runners);
+}
+/* ETA 方向／站序過濾：bound 明確 O/I 先嚴格比對（IO 循環線唔嚴格）；
+   先用 seq 嚴格配對，無結果先用方向＋目的地字首後備。 */
+function nearbyFilterEtaItems(items, cand) {
+  const raw = (items || []).filter(it => it && it.eta && !String(it.rmk_tc || "").includes("時段"));
+  const bound = cand.boundDir;
+  const dirOk = it => {
+    if (bound !== "O" && bound !== "I") return true;
+    return String(it.dir || "").toUpperCase() === bound;
+  };
+  let list = raw.filter(it => dirOk(it) && parseInt(it.seq, 10) === cand.boardSeq);
+  if (!list.length) {
+    const destPrefix = nearbyNormText(cand.destText).substring(0, 2);
+    list = raw.filter(it => dirOk(it) && destPrefix && nearbyNormText(it.dest_tc).includes(destPrefix));
+  }
+  const seen = new Set();
+  return list
+    .map(it => new Date(it.eta))
+    .filter(d => !isNaN(d.getTime()) && d.getTime() >= Date.now() - 30000)
+    .sort((a, b) => a - b)
+    .filter(d => {
+      const bucket = Math.round(d.getTime() / 45000);
+      if (seen.has(bucket)) return false;
+      seen.add(bucket);
+      return true;
+    });
+}
+
 function renderHomeNearby(body, myToken) {
+  if (![200, 400, 600, 800].includes(homeRadiusM)) homeRadiusM = 400;
+  const controls = document.createElement("div");
+  controls.className = "nearby-controls";
   const radiusRow = document.createElement("div");
   radiusRow.className = "home-radius";
   radiusRow.textContent = "附近範圍：";
-  [100, 200, 400].forEach(r => {
+  [200, 400, 600, 800].forEach(r => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = homeRadiusM === r ? "active" : "";
@@ -365,15 +434,45 @@ function renderHomeNearby(body, myToken) {
     };
     radiusRow.appendChild(b);
   });
-  body.appendChild(radiusRow);
+  controls.appendChild(radiusRow);
+  const scanBtn = document.createElement("button");
+  scanBtn.type = "button";
+  scanBtn.className = "nearby-scan-btn";
+  scanBtn.textContent = "📡 掃描附近";
+  scanBtn.onclick = () => {
+    scanBtn.disabled = true;
+    scanBtn.textContent = "📡 定位中...";
+    requestSmartGeolocation(
+      () => renderHomeDashboard(),
+      () => { scanBtn.disabled = false; scanBtn.textContent = "📡 掃描附近"; showToast("⚠️ 無法取得定位"); }
+    );
+  };
+  controls.appendChild(scanBtn);
+  body.appendChild(controls);
+
+  const filterInput = document.createElement("input");
+  filterInput.type = "search";
+  filterInput.className = "nearby-filter";
+  filterInput.placeholder = "篩選路線／站名／目的地，例如 87D、馬鞍山";
+  filterInput.value = homeNearbyFilterText;
+  filterInput.setAttribute("aria-label", "篩選附近路線");
+  body.appendChild(filterInput);
 
   const title = document.createElement("div");
   title.className = "home-section-title";
-  title.textContent = `📍 ${homeRadiusM}m 內路線（最近上車站）`;
+  title.textContent = `📍 ${homeRadiusM}m 內路線（港鐵／巴士／小巴全顯示）`;
   body.appendChild(title);
-
+  const summaryEl = document.createElement("div");
+  summaryEl.className = "nearby-summary";
+  body.appendChild(summaryEl);
   const listEl = document.createElement("div");
+  listEl.className = "nearby-list";
   body.appendChild(listEl);
+
+  filterInput.oninput = () => {
+    homeNearbyFilterText = filterInput.value;
+    applyNearbyFilter(listEl, summaryEl);
+  };
 
   const recentsTitle = document.createElement("div");
   recentsTitle.className = "home-section-title";
@@ -384,134 +483,405 @@ function renderHomeNearby(body, myToken) {
   renderRecentList(recentsEl);
 
   if (userLat == null || userLon == null) {
-    listEl.innerHTML = `<div class="home-empty">未有定位，撳下面攞你嘅位置，先睇到附近路線。<br><br></div>`;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn-eta-toggle";
-    btn.textContent = "📍 用現時位置";
-    btn.onclick = () => requestSmartGeolocation(() => renderHomeDashboard(), () => showToast("⚠️ 無法取得定位"));
-    listEl.appendChild(btn);
+    summaryEl.textContent = "";
+    listEl.innerHTML = `<div class="home-empty">未有定位，撳「📡 掃描附近」攞你嘅位置，先睇到附近路線。</div>`;
     return;
   }
+  summaryEl.textContent = "掃描附近路線中...";
   listEl.innerHTML = `<div class="home-empty">載入附近路線中...</div>`;
-  loadNearbyRoutes(listEl, myToken);
+  loadNearbyRoutes(listEl, summaryEl, myToken);
 }
 
-async function loadNearbyRoutes(listEl, myToken) {
+function applyNearbyFilter(listEl, summaryEl) {
+  const q = nearbyNormText(homeNearbyFilterText);
+  let visible = 0, total = 0;
+  listEl.querySelectorAll(".nearby-group").forEach(card => {
+    total++;
+    const show = !q || nearbyNormText(card.dataset.search || "").includes(q);
+    card.classList.toggle("nearby-hidden", !show);
+    if (show) visible++;
+  });
+  if (summaryEl && total) {
+    summaryEl.textContent = q
+      ? `篩選後顯示 ${visible} / ${total} 組路線`
+      : summaryEl.dataset.fullText || summaryEl.textContent;
+  }
+}
+
+function nearbyGroupCategory(group) {
+  if (group.type === "mtr") return 1;
+  if (group.type === "gmb") return 3;
+  return group.hasEta ? 2 : 4;
+}
+function sortNearbyGroups(listEl) {
+  const cards = Array.from(listEl.querySelectorAll(".nearby-group"));
+  cards.sort((a, b) => {
+    const ca = parseInt(a.dataset.category || "4", 10);
+    const cb = parseInt(b.dataset.category || "4", 10);
+    if (ca !== cb) return ca - cb;
+    return parseFloat(a.dataset.dist || "Infinity") - parseFloat(b.dataset.dist || "Infinity");
+  });
+  cards.forEach(c => listEl.appendChild(c));
+}
+
+async function openNearbyDirection(cand) {
+  let matched = null;
+  if (cand.type === "gmb") {
+    const samples = (uniqueRoutes || []).filter(r => String(r.route).toUpperCase() === cand.routeCode && isGmbCompany(r.company));
+    if (samples.length === 1) matched = samples[0];
+    else if (samples.length > 1) {
+      await Promise.all(samples.map(r => ensureGmbRouteMeta(r).catch(() => r)));
+      matched = samples.find(r => cand.gtfsId && String(r.gmbRouteId || "") === String(cand.gtfsId))
+        || samples.find(r => nearbyNormText(r.orig_tc) === nearbyNormText(cand.origText) && nearbyNormText(r.dest_tc) === nearbyNormText(cand.destText))
+        || samples.find(r => nearbyNormText(r.gmbOutTerm) === nearbyNormText(cand.destText) || nearbyNormText(r.gmbInTerm) === nearbyNormText(cand.destText))
+        || samples[0];
+    }
+  } else if (cand.coMain === "ctb") {
+    matched = (uniqueRoutes || []).find(r => String(r.route).toUpperCase() === cand.routeCode && r.company === "CTB");
+  } else {
+    matched = (uniqueRoutes || []).find(r => String(r.route).toUpperCase() === cand.routeCode && r.company === "KMB" && String(r.service_type || "1") === cand.serviceType)
+      || (uniqueRoutes || []).find(r => String(r.route).toUpperCase() === cand.routeCode && r.company === "KMB");
+  }
+  if (!matched) { showToast("⚠️ 找不到對應路線資料"); return; }
+
+  selectedEtaId = null;
+  selectedEtaTime = null;
+  selectedEtaStatus = null;
+  await selectRoute(matched);
+
+  const btnIn = document.getElementById("dirInbound");
+  const btnOut = document.getElementById("dirOutbound");
+  const destPrefix = (cand.destText || "").substring(0, 2);
+  let chosenDir = null, chosenCode = null;
+  if (cand.boundDir === "I") { chosenDir = "inbound"; chosenCode = "I"; }
+  else if (cand.boundDir === "O") { chosenDir = "outbound"; chosenCode = "O"; }
+  else if (btnIn && !btnIn.disabled && btnIn.style.display !== "none" && destPrefix && btnIn.textContent.includes(destPrefix)) {
+    chosenDir = "inbound"; chosenCode = "I";
+  } else if (btnOut && !btnOut.disabled && btnOut.style.display !== "none" && destPrefix && btnOut.textContent.includes(destPrefix)) {
+    chosenDir = "outbound"; chosenCode = "O";
+  } else if (btnIn && !btnIn.disabled && (!btnOut || btnOut.disabled || btnOut.style.display === "none")) {
+    chosenDir = "inbound"; chosenCode = "I";
+  } else if (btnOut && !btnOut.disabled) {
+    chosenDir = "outbound"; chosenCode = "O";
+  }
+  if (!chosenDir) return;
+
+  currentDirection = chosenDir;
+  currentDirectionCode = chosenCode;
+  await loadRouteStopsForCurrentDirection();
+
+  const wantedIds = [cand.boardStopId, cand.kmbStopId, cand.ctbStopId]
+    .filter(Boolean).map(v => String(v).replace(/^GMB_/, ""));
+  let targetStop = routeStops.find(s => wantedIds.includes(String(s.stop_id).replace(/^GMB_/, "")) && parseInt(s.seq, 10) === cand.boardSeq)
+    || routeStops.find(s => wantedIds.includes(String(s.stop_id).replace(/^GMB_/, "")))
+    || routeStops.find(s => nearbyNormText(stripBracketCode(s.name_tc)) === nearbyNormText(cand.boardStopName) && parseInt(s.seq, 10) === cand.boardSeq)
+    || routeStops.find(s => nearbyNormText(stripBracketCode(s.name_tc)) === nearbyNormText(cand.boardStopName));
+
+  if (!targetStop && cand.boundDir !== "O" && cand.boundDir !== "I") {
+    currentDirection = chosenDir === "inbound" ? "outbound" : "inbound";
+    currentDirectionCode = chosenCode === "I" ? "O" : "I";
+    await loadRouteStopsForCurrentDirection();
+    targetStop = routeStops.find(s => wantedIds.includes(String(s.stop_id).replace(/^GMB_/, "")))
+      || routeStops.find(s => nearbyNormText(stripBracketCode(s.name_tc)) === nearbyNormText(cand.boardStopName));
+  }
+  if (!targetStop) return;
+
+  /* 預選最近上車站並顯示該站班次，但唔自動鎖定／追蹤第一班車。
+     延遲少少等 loadRouteStops 嘅自動最近站處理完，先套用用戶撳嗰個方向嘅站。 */
+  setTimeout(() => {
+    selectedEtaId = null;
+    selectedEtaTime = null;
+    selectedEtaStatus = null;
+    onStopClicked(targetStop.stop_id, targetStop.seq);
+    const el = document.querySelector(`#stopList .stop-item[data-stop-id="${targetStop.stop_id}"][data-seq="${targetStop.seq}"]`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 360);
+}
+
+async function loadNearbyRoutes(listEl, summaryEl, myToken) {
   try {
     const db = await ensureP2PFullRouteStopDatabase();
     if (myToken !== homeRenderToken) return;
     if (!db || !db.routeList || !db.stopList) {
-      listEl.innerHTML = `<div class="home-empty">載入站點資料庫失敗，請檢查網絡後再試。</div>`;
+      summaryEl.textContent = "";
+      listEl.innerHTML = `<div class="home-empty">載入站點資料庫失敗（data.hkbus.app），請檢查網絡後撳「📡 掃描附近」再試。</div>`;
       return;
     }
-    const nearOrig = new Map();
+
+    const nearStops = new Map();
     for (const [sid, sInfo] of Object.entries(db.stopList)) {
       const coord = getP2PStopCoord(sInfo);
       if (!coord) continue;
       const d = haversineDistanceMeters(userLat, userLon, coord.lat, coord.lon);
-      if (d <= homeRadiusM) nearOrig.set(sid, { sid, name: stripBracketCode(getP2PStopNameZh(sInfo, sid)), dist: Math.round(d), lat: coord.lat, lon: coord.lon });
-    }
-    if (!nearOrig.size) {
-      listEl.innerHTML = `<div class="home-empty">${homeRadiusM}m 內冇巴士站，試下加大範圍去 400m。</div>`;
-      return;
-    }
-    // 每條路線取最近一個上車站
-    const byRoute = new Map();
-    for (const rEntry of Object.values(db.routeList)) {
-      if (!rEntry || !rEntry.stops) continue;
-      const rCode = String(rEntry.route || "").toUpperCase();
-      const cos = rEntry.co || [];
-      const coMain = cos.includes("kmb") ? "kmb" : cos.includes("ctb") ? "ctb" : cos.includes("gmb") ? "gmb" : null;
-      if (!coMain) continue;
-      const stopArr = rEntry.stops[coMain] || [];
-      let best = null;
-      stopArr.forEach((sid, idx) => {
-        const m = nearOrig.get(sid);
-        if (m && (!best || m.dist < best.dist)) best = { ...m, idx };
-      });
-      if (!best) continue;
-      const key = `${coMain}_${rCode}`;
-      if (!byRoute.has(key) || best.dist < byRoute.get(key).dist) {
-        byRoute.set(key, {
-          key, routeCode: rCode, coMain, coLabel: coMain === "kmb" ? "九巴" : coMain === "ctb" ? "城巴" : "專線小巴",
-          serviceType: String(rEntry.serviceType || "1"), gtfsId: rEntry.gtfsId || "",
-          destText: stripBracketCode(getP2PRouteTextZh(rEntry.dest)),
-          boardStopId: best.sid, boardStopName: best.name, dist: best.dist,
-          walkMin: Math.max(1, Math.round(calcWalkMinutes15x(best.dist)))
+      if (d <= homeRadiusM) {
+        nearStops.set(sid, {
+          sid,
+          name: stripBracketCode(getP2PStopNameZh(sInfo, sid)),
+          dist: Math.round(d), lat: coord.lat, lon: coord.lon
         });
       }
     }
-    const cands = [...byRoute.values()].sort((a, b) => a.dist - b.dist).slice(0, 12);
-    if (!cands.length) {
-      listEl.innerHTML = `<div class="home-empty">${homeRadiusM}m 內冇巴士站。</div>`;
+
+    /* 每個方向一個 candidate；同方向多站只留最近站。
+       主線 serviceType==="1" 優先，特別班次唔可以覆蓋主線。 */
+    const jointRouteCodes = new Set();
+    for (const rEntry of Object.values(db.routeList)) {
+      const cos = (rEntry && rEntry.co || []).map(c => String(c).toLowerCase());
+      if (cos.includes("kmb") && cos.includes("ctb")) jointRouteCodes.add(String(rEntry.route || "").toUpperCase());
+    }
+    const directionMap = new Map();
+    for (const rEntry of Object.values(db.routeList)) {
+      if (!rEntry || !rEntry.stops) continue;
+      const routeCode = String(rEntry.route || "").toUpperCase();
+      if (!routeCode) continue;
+      const cos = (rEntry.co || []).map(c => String(c).toLowerCase());
+      const isJoint = cos.includes("kmb") && cos.includes("ctb");
+      const coMain = cos.includes("kmb") ? "kmb" : cos.includes("ctb") ? "ctb" : cos.includes("gmb") ? "gmb" : null;
+      if (!coMain) continue;
+      const stopArr = rEntry.stops[coMain] || [];
+      if (!stopArr.length) continue;
+
+      let best = null;
+      stopArr.forEach((sid, idx) => {
+        const m = nearStops.get(sid);
+        if (m && (!best || m.dist < best.dist)) best = { ...m, idx };
+      });
+      if (!best) continue;
+
+      const origText = stripBracketCode(getP2PRouteTextZh(rEntry.orig));
+      const destText = stripBracketCode(getP2PRouteTextZh(rEntry.dest));
+      const boundDir = nearbyBoundCode(rEntry.bound && rEntry.bound[coMain]);
+      const ctbBoundDir = nearbyBoundCode(rEntry.bound && rEntry.bound.ctb);
+      const serviceType = String(rEntry.serviceType || "1");
+      const type = coMain === "gmb" ? "gmb" : "bus";
+      const companyKey = jointRouteCodes.has(routeCode) ? "joint" : coMain;
+      const groupKey = type === "gmb"
+        ? `gmb|${routeCode}|${[nearbyNormText(origText), nearbyNormText(destText)].sort().join("|")}`
+        : `bus|${routeCode}|${companyKey}`;
+      const directionKey = `${groupKey}|${boundDir || nearbyNormText(destText)}`;
+
+      const ctbStopArr = (rEntry.stops && rEntry.stops.ctb) || [];
+      const cand = {
+        type, groupKey, directionKey, routeCode, coMain, isJoint,
+        coLabel: isJoint ? "九巴/城巴" : coMain === "kmb" ? "九巴" : coMain === "ctb" ? "城巴" : "專線小巴",
+        serviceType, gtfsId: rEntry.gtfsId || "",
+        boundDir, ctbBoundDir: ctbBoundDir || boundDir,
+        origText, destText,
+        boardStopId: best.sid, boardStopName: best.name, boardSeq: best.idx + 1,
+        kmbStopId: coMain === "kmb" ? best.sid : "",
+        ctbStopId: coMain === "ctb" ? String(best.sid).padStart(6, "0")
+          : isJoint && ctbStopArr[best.idx] ? String(ctbStopArr[best.idx]).padStart(6, "0") : "",
+        dist: best.dist,
+        etaDates: [], etaLoaded: type === "gmb", etaFailed: false
+      };
+
+      const existing = directionMap.get(directionKey);
+      if (!existing) {
+        directionMap.set(directionKey, cand);
+      } else {
+        const candMain = cand.serviceType === "1";
+        const existingMain = existing.serviceType === "1";
+        if ((candMain && !existingMain)
+          || (candMain === existingMain && cand.isJoint && !existing.isJoint)
+          || (candMain === existingMain && cand.isJoint === existing.isJoint && cand.dist < existing.dist)) {
+          directionMap.set(directionKey, cand);
+        }
+      }
+    }
+
+    const groupsMap = new Map();
+    directionMap.forEach(cand => {
+      if (!groupsMap.has(cand.groupKey)) {
+        groupsMap.set(cand.groupKey, {
+          type: cand.type, groupKey: cand.groupKey, routeCode: cand.routeCode,
+          coLabel: cand.coLabel, coMain: cand.coMain, isJoint: cand.isJoint,
+          directions: [], dist: cand.dist, hasEta: false
+        });
+      }
+      const group = groupsMap.get(cand.groupKey);
+      group.directions.push(cand);
+      group.dist = Math.min(group.dist, cand.dist);
+    });
+    groupsMap.forEach(group => {
+      group.directions.sort((a, b) => {
+        const rank = c => c.boundDir === "O" ? 0 : c.boundDir === "I" ? 1 : 2;
+        return rank(a) - rank(b) || a.dist - b.dist;
+      });
+    });
+
+    const mtrGroups = Object.entries(MTR_STATIONS || {})
+      .map(([code, info]) => ({
+        type: "mtr", groupKey: `mtr|${code}`, routeCode: `🚇 ${info.tc}站`,
+        coLabel: "港鐵", code, info,
+        dist: Math.round(haversineDistanceMeters(userLat, userLon, info.lat, info.lon)),
+        directions: [], hasEta: true
+      }))
+      .filter(g => g.dist <= homeRadiusM)
+      .sort((a, b) => a.dist - b.dist);
+
+    const groups = [...mtrGroups, ...groupsMap.values()];
+    homeNearbyGroups = groups;
+
+    if (!groups.length) {
+      summaryEl.textContent = "";
+      listEl.innerHTML = `<div class="home-empty">${homeRadiusM}m 內冇港鐵站、巴士站或小巴站，試下加大範圍。</div>`;
       return;
     }
+
+    const busDirectionCount = groups.filter(g => g.type === "bus").reduce((n, g) => n + g.directions.length, 0);
+    const gmbDirectionCount = groups.filter(g => g.type === "gmb").reduce((n, g) => n + g.directions.length, 0);
+    summaryEl.dataset.fullText = `共 ${groups.length} 組：港鐵 ${mtrGroups.length} 站、巴士 ${busDirectionCount} 個方向、小巴 ${gmbDirectionCount} 個方向（${homeRadiusM}m 內全顯示）`;
+    summaryEl.textContent = summaryEl.dataset.fullText;
+
     listEl.innerHTML = "";
-    // 先出路線（原次序：最近上車站行先），ETA 逐個補上之後即刻重新排序：
-    // 有班次行先（按最快一班排），冇班次灰色放最底，載入緊／失敗留喺中間唔灰。
-    cands.forEach((c, idx) => {
-      const row = homeRowEl(
-        `${c.routeCode} · ${c.coLabel}`,
-        `往 ${c.destText} ｜ ${c.boardStopName}（${c.dist}m，步行約 ${c.walkMin} 分鐘）`,
-        "…",
-        () => {
-          const matched = uniqueRoutes.find(r => r.route.toUpperCase() === c.routeCode && (
-            c.coMain === "gmb" ? isGmbCompany(r.company) : c.coMain === "ctb" ? r.company === "CTB" : r.company === "KMB"
-          ));
-          if (matched) selectRoute(matched);
-          else showToast("⚠️ 找不到對應路線資料");
-        }
-      );
-      row.dataset.nearbyKey = c.key;
-      row.dataset.homeOrder = String(idx);
-      row.dataset.etaStatus = "unknown";
-      row.dataset.etaMinutes = "Infinity";
-      listEl.appendChild(row);
+    groups.forEach(group => {
+      const card = document.createElement("div");
+      card.className = "nearby-group";
+      card.dataset.groupKey = group.groupKey;
+      card.dataset.dist = String(group.dist);
+      card.dataset.category = String(nearbyGroupCategory(group));
+      group.cardEl = card;
+
+      if (group.type === "mtr") {
+        const lines = (MTR_STATION_LINES[group.code] || []).map(l => MTR_LINES[l] ? MTR_LINES[l].shortName : l).join(" / ");
+        card.dataset.search = `${group.info.tc}站 ${group.info.en} ${lines} 港鐵`;
+        const row = document.createElement("div");
+        row.className = "nearby-direction";
+        row.setAttribute("role", "button");
+        row.tabIndex = 0;
+        row.innerHTML = `<div class="nearby-color-bar co-mtr"></div>
+          <div class="nearby-main">
+            <div class="nearby-top"><span class="nearby-route"></span><span class="nearby-co">港鐵</span><span class="nearby-dest dir-first"></span></div>
+            <div class="nearby-stop"></div>
+          </div>
+          <div class="nearby-eta tap">撳入睇班次</div>`;
+        row.querySelector(".nearby-route").textContent = group.routeCode;
+        row.querySelector(".nearby-dest").textContent = lines;
+        row.querySelector(".nearby-stop").textContent = `${group.info.tc}站 (${group.dist}m)`;
+        const go = () => { setMtrSheetState("half"); selectMtrStation(group.code, true); };
+        row.onclick = go;
+        row.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+        card.appendChild(row);
+      } else {
+        card.dataset.search = [
+          group.routeCode, group.coLabel,
+          ...group.directions.flatMap(c => [c.origText, c.destText, c.boardStopName])
+        ].join(" ");
+        group.directions.forEach((cand, dirIdx) => {
+          const row = document.createElement("div");
+          row.className = "nearby-direction";
+          row.setAttribute("role", "button");
+          row.tabIndex = 0;
+          row.dataset.directionKey = cand.directionKey;
+          const barClass = cand.isJoint ? "co-joint" : cand.coMain === "kmb" ? "co-kmb" : cand.coMain === "ctb" ? "co-ctb" : "co-gmb";
+          row.innerHTML = `<div class="nearby-color-bar ${barClass}"></div>
+            <div class="nearby-main">
+              <div class="nearby-top">
+                <span class="nearby-route"></span>
+                <span class="nearby-co"></span>
+                <span class="nearby-dest ${dirIdx === 0 ? "dir-first" : "dir-second"}"></span>
+              </div>
+              <div class="nearby-stop"></div>
+            </div>
+            <div class="nearby-eta"></div>`;
+          row.querySelector(".nearby-route").textContent = cand.routeCode;
+          row.querySelector(".nearby-co").textContent = cand.coLabel;
+          row.querySelector(".nearby-dest").textContent = `往 ${cand.destText || "總站"}`;
+          row.querySelector(".nearby-stop").textContent = `${cand.boardStopName} (${cand.dist}m)`;
+          const etaEl = row.querySelector(".nearby-eta");
+          etaEl.textContent = cand.type === "gmb" ? "撳入睇班次" : "…";
+          if (cand.type === "gmb") etaEl.classList.add("tap");
+          cand.etaEl = etaEl;
+          const go = () => openNearbyDirection(cand);
+          row.onclick = go;
+          row.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+          card.appendChild(row);
+        });
+      }
+      listEl.appendChild(card);
     });
-    await Promise.all(cands.map(async c => {
-      if (myToken !== homeRenderToken) return;
-      let status = "unknown", minutes = null, etaText = "—";
+    sortNearbyGroups(listEl);
+    applyNearbyFilter(listEl, summaryEl);
+
+    /* ETA：九巴按唯一車站批次拉取；城巴逐方向拉取（stop_id 補零 6 位）；
+       聯營線兩邊並行拉取再合併排序。小巴唔預拉 ETA。 */
+    const busCands = groups.filter(g => g.type === "bus").flatMap(g => g.directions);
+    const kmbStopIds = Array.from(new Set(busCands.filter(c => c.kmbStopId).map(c => c.kmbStopId)));
+    const kmbEtaByStop = new Map();
+    const kmbFailedStops = new Set();
+    const ctbEtaByCand = new Map();
+
+    const kmbJobs = kmbStopIds.map(sid => async () => {
       try {
-        if (c.coMain === "gmb") {
-          // 小巴用 P2P 同款直接 ETA（gtfsId + 站 id）；冇 gtfsId 就當未知，唔灰
-          if (!c.gtfsId) { etaText = "—"; }
-          else {
-            const j = await fetchGmbApi(`${GMB_BASE}/eta/route-stop/${c.gtfsId}/${c.boardStopId}`, false);
-            const groups = j && j.data ? (Array.isArray(j.data) ? j.data : [j.data]) : [];
-            const times = [];
-            groups.forEach(g => (g.eta || []).forEach(it => { if (it.timestamp) times.push(new Date(it.timestamp)); }));
-            const valid = times.filter(d => !isNaN(d.getTime()) && d.getTime() >= Date.now() - 30000).sort((a, b) => a - b);
-            if (valid.length) {
-              const first = valid[0];
-              minutes = Math.max(0, Math.round((first - Date.now()) / 60000));
-              etaText = minutesAndLabel(first.toISOString()).label;
-              status = "has";
-            } else { etaText = "暫無班次"; status = "none"; }
-          }
-        } else {
-          const company = c.coMain === "kmb" ? "KMB" : "CTB";
-          const data = await BusAPI.getEta(company, c.boardStopId, c.routeCode, c.serviceType);
-          const list = (data.data || []).filter(it => it.eta && !String(it.rmk_tc || "").includes("時段"));
-          if (list.length) {
-            const first = list.map(it => new Date(it.eta)).sort((a, b) => a - b)[0];
-            minutes = Math.max(0, Math.round((first - Date.now()) / 60000));
-            etaText = minutesAndLabel(first.toISOString()).label;
-            status = "has";
-          } else {
-            etaText = "暫無班次";
-            status = "none";
-          }
-        }
-      } catch (e) { etaText = "載入失敗"; status = "unknown"; }
-      if (myToken !== homeRenderToken) return;
-      const row = listEl.querySelector(`[data-nearby-key="${c.key}"]`);
-      if (!row) return;
-      setHomeRowEta(row, status, minutes, etaText);
-      sortHomeRows(listEl);
-    }));
+        const j = await nearbyFetchJson(`https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/${sid}`, 6500);
+        kmbEtaByStop.set(sid, (j && j.data) || []);
+      } catch (e) {
+        kmbFailedStops.add(sid);
+        kmbEtaByStop.set(sid, []);
+      }
+    });
+    const ctbCands = busCands.filter(c => c.ctbStopId);
+    const ctbJobs = ctbCands.map(cand => async () => {
+      try {
+        const stopId = String(cand.ctbStopId).padStart(6, "0");
+        const j = await nearbyFetchJson(`https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${stopId}/${cand.routeCode}`, 6500);
+        const items = ((j && j.data) || []).filter(it => String(it.route || cand.routeCode).toUpperCase() === cand.routeCode);
+        ctbEtaByCand.set(cand, nearbyFilterEtaItems(items, { ...cand, boundDir: cand.ctbBoundDir }));
+      } catch (e) {
+        cand.ctbFailed = true;
+        ctbEtaByCand.set(cand, []);
+      }
+    });
+
+    await Promise.all([
+      nearbyPool(kmbJobs, 8, job => job()),
+      nearbyPool(ctbJobs, 8, job => job())
+    ]);
+    if (myToken !== homeRenderToken) return;
+
+    busCands.forEach(cand => {
+      let dates = [];
+      let failed = false;
+      if (cand.kmbStopId) {
+        const items = (kmbEtaByStop.get(cand.kmbStopId) || [])
+          .filter(it => String(it.route || "").toUpperCase() === cand.routeCode
+            && String(it.service_type || "1") === cand.serviceType);
+        dates = dates.concat(nearbyFilterEtaItems(items, cand));
+        if (kmbFailedStops.has(cand.kmbStopId)) failed = true;
+      }
+      if (cand.ctbStopId) {
+        dates = dates.concat(ctbEtaByCand.get(cand) || []);
+        if (cand.ctbFailed) failed = true;
+      }
+      const seen = new Set();
+      cand.etaDates = dates.sort((a, b) => a - b).filter(d => {
+        const bucket = Math.round(d.getTime() / 45000);
+        if (seen.has(bucket)) return false;
+        seen.add(bucket);
+        return true;
+      }).slice(0, 2);
+      cand.etaLoaded = true;
+      cand.etaFailed = failed && !cand.etaDates.length;
+      if (cand.etaEl) {
+        cand.etaEl.textContent = cand.etaDates.length
+          ? cand.etaDates.map(nearbyEtaLabel).join(", ")
+          : cand.etaFailed ? "載入失敗" : "暫無班次";
+        cand.etaEl.classList.toggle("no-service", !cand.etaDates.length);
+      }
+    });
+
+    groups.forEach(group => {
+      if (group.type !== "bus") return;
+      group.hasEta = group.directions.some(c => c.etaDates.length > 0);
+      if (group.cardEl) group.cardEl.dataset.category = String(nearbyGroupCategory(group));
+    });
+    sortNearbyGroups(listEl);
+    applyNearbyFilter(listEl, summaryEl);
   } catch (e) {
-    if (myToken === homeRenderToken) listEl.innerHTML = `<div class="home-empty">載入附近路線失敗：${e.message}</div>`;
+    if (myToken === homeRenderToken) {
+      summaryEl.textContent = "";
+      listEl.innerHTML = `<div class="home-empty">載入附近路線失敗：${e.message}</div>`;
+    }
   }
 }
 
