@@ -7,7 +7,7 @@
    ========================================================================= */
 /* =========================================================================
    ★ 全港九巴 + 城巴 + 專線小巴「每個站分段車費 (Fares)」自動掛載模組
-   數據來源：運輸署 / hkbus 開源車費整合庫 (支援雙 CDN 自動備援 + 本地快取)
+   數據來源：運輸署 / hkbus 開源車費整合庫 (data.hkbus.app + 本地快取)
    ========================================================================= */
 
 var hkFareRouteList = null; // 儲存 routeFareList 入面嘅 routeList
@@ -29,15 +29,11 @@ async function loadHkFareDatabase() {
       }
     } catch (e) {}
 
-    const urls = [
-      "https://data.hkbus.app/routeFareList.min.json",
-      "https://cdn.jsdelivr.net/gh/hkbus/hk-bus-crawling@gh-pages/routeFareList.min.json"
-    ];
-
-    for (const url of urls) {
+    const url = "https://data.hkbus.app/routeFareList.min.json";
+    {
       try {
         const res = await fetch(url);
-        if (!res.ok) continue;
+        if (!res.ok) throw new Error("HTTP " + res.status);
         const json = await res.json();
         if (json && json.routeList) {
           const slimList = {};
@@ -78,9 +74,10 @@ async function loadHkFareDatabase() {
           return hkFareRouteList;
         }
       } catch (e) {
-        console.warn("車費庫來源切換中:", url, e.message);
+        console.warn("車費庫載入失敗:", url, e.message);
       }
     }
+    fareLoadingPromise = null;
     return null;
   })();
 

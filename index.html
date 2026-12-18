@@ -377,6 +377,35 @@
     .home-empty { padding: 14px; text-align: center; font-size: 12.5px; color: #64748b; }
     .home-place-btn { min-height: 40px; font-size: 13px; }
 
+    /* 📍 附近路線：控制列、篩選、同線雙向卡片 */
+    .nearby-controls { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px; }
+    .nearby-controls .home-radius { margin-bottom:0; }
+    .nearby-scan-btn { min-height:36px; padding:6px 12px; font-size:12px; font-weight:800; margin:0; border-radius:999px; background:#eff6ff; color:var(--primary); border:1px solid #bfdbfe; }
+    .nearby-filter { width:100%; min-height:40px; box-sizing:border-box; padding:8px 12px; margin-bottom:8px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; background:#fff; color:#0f172a; }
+    .nearby-summary { font-size:12px; font-weight:700; color:#64748b; margin:2px 0 8px; }
+    .nearby-group { background:#fff; border:1px solid #e2e8f0; border-radius:12px; margin-bottom:8px; overflow:hidden; box-shadow:0 1px 4px rgba(15,23,42,.05); }
+    .nearby-direction { display:flex; align-items:stretch; gap:8px; padding:10px 10px 10px 0; cursor:pointer; }
+    .nearby-direction + .nearby-direction { border-top:1px solid #eef2f7; }
+    .nearby-direction:hover { background:#f8fafc; }
+    .nearby-color-bar { width:7px; flex-shrink:0; border-radius:0 4px 4px 0; }
+    .nearby-color-bar.co-kmb { background:#e53935; }
+    .nearby-color-bar.co-ctb { background:#facc15; }
+    .nearby-color-bar.co-joint { background:linear-gradient(180deg,#e53935 50%,#facc15 50%); }
+    .nearby-color-bar.co-gmb { background:#16a34a; }
+    .nearby-color-bar.co-mtr { background:#7c3aed; }
+    .nearby-main { flex:1; min-width:0; }
+    .nearby-top { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+    .nearby-route { font-size:17px; font-weight:900; color:#0f172a; letter-spacing:.2px; }
+    .nearby-co { font-size:12px; font-weight:800; color:#475569; }
+    .nearby-dest { display:inline-block; padding:2px 8px; border-radius:999px; font-size:13px; font-weight:900; line-height:1.35; }
+    .nearby-dest.dir-first { background:#dbeafe; color:#1d4ed8; border:1px solid #93c5fd; }
+    .nearby-dest.dir-second { background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; }
+    .nearby-stop { font-size:12px; color:#94a3b8; margin-top:3px; }
+    .nearby-eta { align-self:center; flex-shrink:0; font-size:15px; font-weight:900; color:#1565c0; text-align:right; white-space:nowrap; }
+    .nearby-eta.no-service { color:#94a3b8; font-size:13px; }
+    .nearby-eta.tap { color:#15803d; font-size:13px; }
+    .nearby-hidden { display:none !important; }
+
     .route-item {
       display: flex;
       align-items: stretch;
@@ -948,24 +977,24 @@
        js/fare.js 掛鈎 renderStopList、js/mtr-ui.js 包裝 setBottomSheetState）
        同即時執行嘅 IIFE（js/p2p.js 注入介面、js/app.js 綁定事件）都依賴
        前面檔案已經載入；啟動呼叫 init() 等全部喺最後嘅 js/app.js 先執行。
-       版本號統一用 ?v=ui7，改 code 嗰陣一齊改呢個號就得。 -->
-  <script src="js/config.js?v=ui7"></script>
-  <script src="js/api.js?v=ui7"></script>
-  <script src="js/state.js?v=ui7"></script>
-  <script src="js/map.js?v=ui7"></script>
-  <script src="js/sun.js?v=ui7"></script>
-  <script src="js/utils.js?v=ui7"></script>
-  <script src="js/notify.js?v=ui7"></script>
-  <script src="js/core.js?v=ui7"></script>
-  <script src="js/eta.js?v=ui7"></script>
-  <script src="js/transfer.js?v=ui7"></script>
-  <script src="js/sheet.js?v=ui7"></script>
-  <script src="js/routelist.js?v=ui7"></script>
-  <script src="js/fare.js?v=ui7"></script>
-  <script src="js/mtr.js?v=ui7"></script>
-  <script src="js/p2p.js?v=ui7"></script>
-  <script src="js/mtr-ui.js?v=ui7"></script>
-  <script src="js/home.js?v=ui7"></script>
-  <script src="js/app.js?v=ui7"></script>
+       版本號統一用 ?v=ui8，改 code 嗰陣一齊改呢個號就得。 -->
+  <script src="js/config.js?v=ui8"></script>
+  <script src="js/api.js?v=ui8"></script>
+  <script src="js/state.js?v=ui8"></script>
+  <script src="js/map.js?v=ui8"></script>
+  <script src="js/sun.js?v=ui8"></script>
+  <script src="js/utils.js?v=ui8"></script>
+  <script src="js/notify.js?v=ui8"></script>
+  <script src="js/core.js?v=ui8"></script>
+  <script src="js/eta.js?v=ui8"></script>
+  <script src="js/transfer.js?v=ui8"></script>
+  <script src="js/sheet.js?v=ui8"></script>
+  <script src="js/routelist.js?v=ui8"></script>
+  <script src="js/fare.js?v=ui8"></script>
+  <script src="js/mtr.js?v=ui8"></script>
+  <script src="js/p2p.js?v=ui8"></script>
+  <script src="js/mtr-ui.js?v=ui8"></script>
+  <script src="js/home.js?v=ui8"></script>
+  <script src="js/app.js?v=ui8"></script>
 </body>
 </html>

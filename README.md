@@ -63,7 +63,7 @@ js/
 | 城巴路線／車站／ETA | `rt.data.gov.hk` |
 | 專線小巴路線／車站／ETA | `data.etagmb.gov.hk`（直連失敗時經 `api.allorigins.win`／`api.codetabs.com` 穿透） |
 | 港鐵實時班次、車費 CSV | `rt.data.gov.hk`、`opendata.mtr.com.hk` |
-| 巴士／小巴分段車費 | `data.hkbus.app`（後備 jsDelivr GitHub 鏡像） |
+| 巴士／小巴分段車費 | `data.hkbus.app` |
 | 步行／行車路線幾何 | OSRM（`routing.openstreetmap.de`、`router.project-osrm.org`） |
 | 地圖底圖 | Leaflet（unpkg CDN，有 SRI）＋ 地政總署 `mapapi.geodata.gov.hk` |
 | 地址搜尋 | 政府 `www.als.gov.hk/lookup` |
