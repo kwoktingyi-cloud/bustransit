@@ -671,6 +671,8 @@ async function loadNearbyRoutes(listEl, summaryEl, myToken) {
         kmbStopId: coMain === "kmb" ? best.sid : "",
         ctbStopId: coMain === "ctb" ? String(best.sid).padStart(6, "0")
           : isJoint && ctbStopArr[best.idx] ? String(ctbStopArr[best.idx]).padStart(6, "0") : "",
+        // 城巴總站（seq=1）後備推算要用第 2 站
+        ctbNextStopId: best.idx === 0 && ctbStopArr[1] ? String(ctbStopArr[1]).padStart(6, "0") : "",
         dist: best.dist,
         etaDates: [], etaLoaded: type === "gmb", etaFailed: false
       };
@@ -826,7 +828,19 @@ async function loadNearbyRoutes(listEl, summaryEl, myToken) {
         const stopId = String(cand.ctbStopId).padStart(6, "0");
         const j = await nearbyFetchJson(`https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${stopId}/${cand.routeCode}`, 6500);
         const items = ((j && j.data) || []).filter(it => String(it.route || cand.routeCode).toUpperCase() === cand.routeCode);
-        ctbEtaByCand.set(cand, nearbyFilterEtaItems(items, { ...cand, boundDir: cand.ctbBoundDir }));
+        let dates = nearbyFilterEtaItems(items, { ...cand, boundDir: cand.ctbBoundDir });
+        // 城巴總站 seq=1 冇開出 ETA：查第 2 站減 2 分鐘推算（見 js/utils.js）
+        if (!dates.length && cand.boardSeq === 1 && cand.ctbNextStopId) {
+          const est = await fetchCtbTerminusEstimate(
+            cand.routeCode, cand.ctbNextStopId, cand.ctbBoundDir,
+            nearbyNormText(cand.destText).substring(0, 2) ? cand.destText.substring(0, 2) : ""
+          );
+          if (est.length) {
+            cand.etaEstimated = true;
+            dates = nearbyFilterEtaItems(est, { ...cand, boundDir: cand.ctbBoundDir });
+          }
+        }
+        ctbEtaByCand.set(cand, dates);
       } catch (e) {
         cand.ctbFailed = true;
         ctbEtaByCand.set(cand, []);
@@ -864,7 +878,7 @@ async function loadNearbyRoutes(listEl, summaryEl, myToken) {
       cand.etaFailed = failed && !cand.etaDates.length;
       if (cand.etaEl) {
         cand.etaEl.textContent = cand.etaDates.length
-          ? cand.etaDates.map(nearbyEtaLabel).join(", ")
+          ? cand.etaDates.map(nearbyEtaLabel).join(", ") + (cand.etaEstimated ? "（推算）" : "")
           : cand.etaFailed ? "載入失敗" : "暫無班次";
         cand.etaEl.classList.toggle("no-service", !cand.etaDates.length);
       }
