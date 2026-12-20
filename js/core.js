@@ -921,6 +921,10 @@ async function selectStop(stopId, seq) {
         if ((company === "KMB" || isGmbCompany(company)) && currentDirectionCode) {
           mainList = mainList.filter(item => item.dir === currentDirectionCode);
         }
+        if (company === "CTB" && targetSeq === 1 && !mainList.length) {
+          const nextStop = routeStops.find(s => parseInt(s.seq, 10) === 2);
+          mainList = await fetchCtbTerminusEstimate(routeName, nextStop && nextStop.stop_id, currentDirectionCode, destKey);
+        }
         mainList.forEach(item => { item._company = company; combinedEtaList.push(item); });
       } catch (e) { _etaFailed = true; }
 
@@ -1230,6 +1234,10 @@ async function loadEtaDetailForStop(stopId, seq) {
       if (!isNaN(targetSeq)) mainList = mainList.filter(item => parseInt(item.seq) === targetSeq);
       if (currentDirectionCode && (company === "KMB" || isGmbCompany(company))) {
         mainList = mainList.filter(item => item.dir === currentDirectionCode);
+      }
+      if (company === "CTB" && targetSeq === 1 && !mainList.length) {
+        const nextStop = routeStops.find(s => parseInt(s.seq, 10) === 2);
+        mainList = await fetchCtbTerminusEstimate(routeName, nextStop && nextStop.stop_id, currentDirectionCode, destKey);
       }
       mainList.forEach(item => { item._company = company; combinedEtaList.push(item); });
     } catch (e) { _etaDetailFailed = true; }

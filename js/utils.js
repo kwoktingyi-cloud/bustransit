@@ -97,3 +97,40 @@ function makeEtaRetryRow(message, onRetry) {
   return wrap;
 }
 
+
+/* 城巴總站（seq=1）ETA 後備：城巴 API 喺總站往往只回傳對面方向到站車，
+   冇開出班次（例如 33X 數碼港／筲箕灣總站），令 app 誤報「暫時冇班次」。
+   後備做法：查第 2 站 ETA，減 2 分鐘行車時間推算總站開出時間，
+   並標明「總站開出推算」，唔當真實 ETA。 */
+const CTB_TERMINUS_ESTIMATE_MIN = 2;
+function estimateCtbTerminusItems(items, dirCode, destKey) {
+  return (items || [])
+    .filter(it => it && it.eta && [1, 2].includes(parseInt(it.seq, 10)))
+    .filter(it => !dirCode || String(it.dir || "").toUpperCase() === String(dirCode).toUpperCase())
+    .filter(it => !destKey || String(it.dest_tc || "").includes(destKey))
+    .filter(it => {
+      const rmk = String(it.rmk_tc || "");
+      return !rmk.includes("時段") && !rmk.includes("預定班次") && rmk !== "離開";
+    })
+    .map(it => {
+      const t = new Date(it.eta);
+      if (isNaN(t.getTime())) return null;
+      return {
+        ...it,
+        seq: 1,
+        // seq=2 係第 2 站到站時間，要減行車時間；seq=1 掛喺第 2 站回傳嘅
+        // 已經係總站開出時間（例如 720 入西灣河方向），唔使再減。
+        eta: new Date(t.getTime() - (parseInt(it.seq, 10) === 2 ? CTB_TERMINUS_ESTIMATE_MIN * 60000 : 0)).toISOString(),
+        rmk_tc: "總站開出推算",
+        _estimated: true
+      };
+    })
+    .filter(Boolean);
+}
+async function fetchCtbTerminusEstimate(routeName, nextStopId, dirCode, destKey) {
+  if (!routeName || !nextStopId) return [];
+  try {
+    const data = await BusAPI.getEta("CTB", String(nextStopId).padStart(6, "0"), routeName, "1");
+    return estimateCtbTerminusItems(data.data || [], dirCode, destKey);
+  } catch (e) { return []; }
+}

@@ -121,36 +121,46 @@ async function loadEtaSummaryForAllStopsNormal() {
         const data = await BusAPI.getEta(company, s.stop_id, currentRoute.route, currentServiceType);
         return {
           stop_id: s.stop_id,
+          seq: s.seq,
           list: (data.data || []).filter(item => item.eta && !String(item.rmk_tc || "").includes("時段"))
         };
-      } catch (e) { return { stop_id: s.stop_id, list: [], _failed: true }; }
+      } catch (e) { return { stop_id: s.stop_id, seq: s.seq, list: [], _failed: true }; }
     }), ETA_CONCURRENCY);
     // 全部失敗先退避；有任何一個成功就重置返 30 秒
     if (results.filter(r => r._failed).length === results.length) etaPollFailed();
     else etaPollSucceeded();
     etaTimesByStop = {};
 
-    results.forEach(({ stop_id, list }) => {
+    for (const result of results) {
+      let { stop_id, list } = result;
       if (currentDirectionCode) list = list.filter(item => item.dir === currentDirectionCode);
+      // 城巴總站 seq=1 查唔到開出 ETA：用第 2 站推算（見 js/utils.js）
+      if (company === "CTB" && parseInt(result.seq, 10) === 1 && !list.length) {
+        const nextStop = routeStops.find(s => parseInt(s.seq, 10) === 2);
+        const destKey = routeStops.length
+          ? String(routeStops[routeStops.length - 1].name_tc || "").replace(/^[\d\s.\-、]+/, "").replace(/\s+/g, "").substring(0, 2)
+          : "";
+        list = await fetchCtbTerminusEstimate(currentRoute.route, nextStop && nextStop.stop_id, currentDirectionCode, destKey);
+      }
       const stopEl = document.querySelector(`.stop-item[data-stop-id="${stop_id}"]`);
-      if (!stopEl) return;
+      if (!stopEl) continue;
       const summarySpan = stopEl.querySelector(".stop-eta-summary");
-      if (!summarySpan) return;
+      if (!summarySpan) continue;
 
       if (!list.length) {
         summarySpan.textContent = "";
         etaTimesByStop[stop_id] = [];
-        return;
+        continue;
       }
 
       const times = list.filter(item => item.eta).map(item => new Date(item.eta)).sort((a, b) => a - b);
       etaTimesByStop[stop_id] = times;
 
       const { minutes, label } = minutesAndLabel(list[0].eta);
-      summarySpan.textContent = label;
+      summarySpan.textContent = list[0]._estimated ? `${label}（推算）` : label;
       summarySpan.style.fontWeight = minutes <= 0 ? "bold" : "normal";
       summarySpan.style.color = minutes <= 0 ? "#d32f2f" : grayColorByMinutes(minutes);
-    });
+    }
   } catch (e) {}
   finally { etaSummaryInFlight = false; }
 }
